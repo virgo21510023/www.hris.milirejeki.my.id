@@ -1,0 +1,248 @@
+<?php
+/**
+ * Modul Payroll & Slip Gaji.
+ * - Admin DC: Daftar periode, ringkasan, generate PDF, tombol "Kirim Semua ke Email" (antrean), & proses antrean.
+ * - Karyawan: Daftar Slip Gaji Saya (mobile-friendly) + tombol download PDF.
+ */
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../includes/auth.php';
+require_login();
+require_once __DIR__ . '/PayrollHelper.php';
+
+$pdo  = db();
+$u    = current_user();
+$role = $u['role'];
+PayrollHelper::ensureSchema($pdo);
+
+$activeMenu = 'payroll';
+
+/* =====================================================================
+   TAMPILAN KARYAWAN — Slip Gaji Saya
+   ===================================================================== */
+if ($role === 'karyawan') {
+    $pageTitle = 'Slip Gaji Saya';
+    $slips = [];
+    if ($u['employee_id']) {
+        $st = $pdo->prepare(
+            "SELECT p.id, p.net_salary, p.sent_at, pp.period_month, pp.period_year, pp.status AS period_status
+               FROM payrolls p
+               JOIN payroll_periods pp ON pp.id = p.period_id
+              WHERE p.employee_id = ? AND pp.status IN ('locked','sending','sent')
+           ORDER BY pp.period_year DESC, pp.period_month DESC"
+        );
+        $st->execute([$u['employee_id']]);
+        $slips = $st->fetchAll();
+    }
+
+    require __DIR__ . '/../../includes/header.php';
+    ?>
+    <div class="mx-auto" style="max-width:640px">
+        <div class="mb-3">
+            <h2 class="h5 fw-bold mb-0">Slip Gaji Saya</h2>
+            <p class="text-muted small mb-0">Unduh slip gaji resmi dalam format PDF</p>
+        </div>
+
+        <?php if (!$slips): ?>
+            <div class="card-soft">
+                <div class="empty-state">
+                    <div class="empty-icon"><i class="bi bi-receipt"></i></div>
+                    <h6 class="mt-3 text-dark">Belum ada slip gaji</h6>
+                    <p class="small mb-0">Slip gaji akan muncul di sini setelah diterbitkan oleh HRD.</p>
+                </div>
+            </div>
+        <?php else: ?>
+            <div class="d-grid gap-2">
+                <?php foreach ($slips as $s): ?>
+                    <div class="card-soft p-3 d-flex align-items-center justify-content-between gap-3">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="stat-icon bg-blue"><i class="bi bi-file-earmark-pdf"></i></div>
+                            <div>
+                                <div class="fw-bold"><?= e(BULAN_ID[(int) $s['period_month']] . ' ' . $s['period_year']) ?></div>
+                                <div class="small text-muted">Take Home Pay: <strong class="text-dark"><?= e(rupiah($s['net_salary'])) ?></strong></div>
+                            </div>
+                        </div>
+                        <a href="<?= e(url('modules/payroll/pdf.php?id=' . $s['id'] . '&download=1')) ?>" class="btn btn-primary btn-sm rounded-pill px-3">
+                            <i class="bi bi-download me-1"></i>PDF
+                        </a>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+    <?php
+    require __DIR__ . '/../../includes/footer.php';
+    exit;
+}
+
+/* =====================================================================
+   TAMPILAN ADMIN DC
+   ===================================================================== */
+require_role('admin_dc');
+
+// Handler POST aksi periode
+if (is_post()) {
+    verify_csrf();
+    $action   = (string) input('action');
+    $periodId = (int) input('period_id', 0);
+
+    if ($action === 'queue_all' && $periodId > 0) {
+        $pdo->prepare("UPDATE payroll_periods SET status = 'sending' WHERE id = ?")->execute([$periodId]);
+        $pdo->prepare(
+            "UPDATE payrolls p JOIN employees e ON e.id = p.employee_id
+                SET p.email_status = 'pending'
+              WHERE p.period_id = ? AND e.email IS NOT NULL AND e.email <> '' AND p.email_status <> 'sent'"
+        )->execute([$periodId]);
+        write_log('payroll', "QUEUE_ALL period_id={$periodId} by={$u['username']}");
+        flash('success', 'Periode masuk antrean pengiriman email (status: sending). Cron job akan mengirim 5 slip per siklus, atau klik "Proses Antrean Sekarang".');
+        redirect('modules/payroll/index.php?period_id=' . $periodId);
+    }
+
+    if ($action === 'retry_one') {
+        $payId = (int) input('payroll_id', 0);
+        $pdo->prepare("UPDATE payrolls SET email_status = 'pending' WHERE id = ?")->execute([$payId]);
+        if ($periodId > 0) {
+            $pdo->prepare("UPDATE payroll_periods SET status = 'sending' WHERE id = ?")->execute([$periodId]);
+        }
+        flash('info', 'Slip dimasukkan kembali ke antrean email.');
+        redirect('modules/payroll/index.php?period_id=' . $periodId);
+    }
+}
+
+$periods = $pdo->query('SELECT * FROM payroll_periods ORDER BY period_year DESC, period_month DESC')->fetchAll();
+$periodId = (int) input('period_id', $periods[0]['id'] ?? 0);
+$activePeriod = null;
+foreach ($periods as $p) {
+    if ((int) $p['id'] === $periodId) $activePeriod = $p;
+}
+
+$slips = [];
+$stats = ['total' => 0, 'net' => 0.0, 'sent' => 0, 'pending' => 0, 'failed' => 0];
+if ($activePeriod) {
+    $st = $pdo->prepare(
+        'SELECT p.*, e.nik, e.full_name, e.email, b.name AS branch_name
+           FROM payrolls p
+           JOIN employees e ON e.id = p.employee_id
+      LEFT JOIN branches b ON b.id = e.origin_branch_id
+          WHERE p.period_id = ?
+       ORDER BY b.id, e.full_name'
+    );
+    $st->execute([$periodId]);
+    $slips = $st->fetchAll();
+    foreach ($slips as $s) {
+        $stats['total']++;
+        $stats['net'] += (float) $s['net_salary'];
+        if (isset($stats[$s['email_status']])) $stats[$s['email_status']]++;
+    }
+}
+
+$pageTitle = 'Payroll & Slip Gaji';
+require __DIR__ . '/../../includes/header.php';
+?>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div>
+        <h2 class="h5 fw-bold mb-0">Payroll &amp; Slip Gaji</h2>
+        <p class="text-muted small mb-0">Mode Email: <span class="badge-soft badge-soft-info"><?= e(strtoupper(MAIL_MODE)) ?></span></p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= e(url('modules/payroll/import.php')) ?>" class="btn btn-primary btn-sm rounded-pill px-3"><i class="bi bi-upload me-1"></i>Import Excel Keuangan</a>
+    </div>
+</div>
+
+<?php if (!$periods): ?>
+    <div class="card-soft">
+        <div class="empty-state">
+            <div class="empty-icon"><i class="bi bi-wallet2"></i></div>
+            <h6 class="mt-3 text-dark">Belum ada periode payroll</h6>
+            <p class="small mb-3">Mulai dengan mengunggah file Excel/CSV rekap gaji dari bagian keuangan.</p>
+            <a href="<?= e(url('modules/payroll/import.php')) ?>" class="btn btn-primary btn-sm rounded-pill px-4">Import Payroll</a>
+        </div>
+    </div>
+<?php else: ?>
+    <div class="card-soft p-3 mb-3 d-flex flex-wrap align-items-center gap-2">
+        <form method="get" class="d-flex align-items-center gap-2">
+            <label class="small fw-semibold mb-0">Periode:</label>
+            <select name="period_id" class="form-select form-select-sm w-auto rounded-pill" data-autosubmit>
+                <?php foreach ($periods as $p): ?>
+                    <option value="<?= (int) $p['id'] ?>" <?= (int) $p['id'] === $periodId ? 'selected' : '' ?>>
+                        <?= e(BULAN_ID[(int) $p['period_month']] . ' ' . $p['period_year']) ?> (<?= e(strtoupper($p['status'])) ?>)
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </form>
+        <?php if ($activePeriod): ?>
+            <div class="ms-md-auto d-flex flex-wrap gap-2">
+                <form method="post" class="d-inline">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="queue_all">
+                    <input type="hidden" name="period_id" value="<?= $periodId ?>">
+                    <button type="submit" class="btn btn-primary btn-sm rounded-pill px-3"
+                            data-confirm-title="Kirim semua slip via email?"
+                            data-confirm="Periode ini akan dikunci (status: sending) dan seluruh slip yang memiliki alamat email akan masuk antrean pengiriman (MAIL_MODE=<?= e(MAIL_MODE) ?>).">
+                        <i class="bi bi-send me-1"></i>Kirim Semua ke Email
+                    </button>
+                </form>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-blue"><i class="bi bi-people"></i></div><div><div class="stat-value"><?= $stats['total'] ?></div><div class="stat-label">Total Slip</div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-green"><i class="bi bi-cash-stack"></i></div><div><div class="stat-value" style="font-size:1.1rem"><?= e(rupiah($stats['net'])) ?></div><div class="stat-label">Total THP</div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value"><?= $stats['pending'] ?></div><div class="stat-label">Antrean Email</div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-purple"><i class="bi bi-envelope-check"></i></div><div><div class="stat-value"><?= $stats['sent'] ?></div><div class="stat-label">Terkirim<?= $stats['failed'] ? " ({$stats['failed']} gagal)" : '' ?></div></div></div></div>
+    </div>
+
+    <div class="card-soft">
+        <div class="table-responsive">
+            <table class="table table-modern">
+                <thead>
+                <tr>
+                    <th>Karyawan</th>
+                    <th>Cabang</th>
+                    <th class="text-end">Take Home Pay</th>
+                    <th>Status Email</th>
+                    <th class="text-end">Aksi</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($slips as $s): ?>
+                    <tr>
+                        <td>
+                            <div class="fw-semibold"><?= e($s['full_name']) ?></div>
+                            <div class="small text-muted"><?= e($s['nik']) ?> &middot; <?= e($s['email'] ?: 'Tanpa email') ?></div>
+                        </td>
+                        <td class="small"><?= e($s['branch_name'] ?? '-') ?></td>
+                        <td class="text-end font-monospace fw-semibold"><?= e(rupiah($s['net_salary'])) ?></td>
+                        <td>
+                            <?php
+                            $emCls = match ($s['email_status']) {
+                                'sent' => 'success', 'failed' => 'danger', default => 'warning'
+                            };
+                            ?>
+                            <span class="badge-soft badge-soft-<?= $emCls ?>"><?= e(ucfirst($s['email_status'])) ?></span>
+                            <?php if ($s['sent_at']): ?><div class="text-muted" style="font-size:.7rem"><?= e(date('d/m H:i', strtotime($s['sent_at']))) ?></div><?php endif; ?>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <a href="<?= e(url('modules/payroll/pdf.php?id=' . $s['id'])) ?>" target="_blank" class="btn btn-soft btn-sm rounded-pill px-2"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+                            <?php if ($s['email_status'] === 'failed' && !empty($s['email'])): ?>
+                                <form method="post" class="d-inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="retry_one">
+                                    <input type="hidden" name="period_id" value="<?= $periodId ?>">
+                                    <input type="hidden" name="payroll_id" value="<?= (int) $s['id'] ?>">
+                                    <button type="submit" class="btn btn-light btn-sm rounded-pill px-2" title="Kirim ulang"><i class="bi bi-arrow-repeat"></i></button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="p-3 border-top small text-muted">
+            <i class="bi bi-terminal me-1"></i>Cron Job cPanel (tiap 2 menit): <code>*/2 * * * * /usr/local/bin/php <?= e(ROOT_PATH) ?>/cron/send_payroll_emails.php</code>
+        </div>
+    </div>
+<?php endif; ?>
+<?php require __DIR__ . '/../../includes/footer.php'; ?>
