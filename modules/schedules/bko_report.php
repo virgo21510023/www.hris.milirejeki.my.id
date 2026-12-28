@@ -5,7 +5,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../includes/auth.php';
-require_role('admin_dc', 'spv');
+require_role('admin_dc', 'spv', 'admin_cabang');
 
 $pdo     = db();
 $u       = current_user();
@@ -17,7 +17,7 @@ $branch = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
 $onlyBko = input('only_bko', '0') === '1';
 
 if (!$isAdmin && $branch <= 0) {
-    abort(403, 'Akun Supervisor Anda belum terhubung ke cabang. Hubungi Admin DC.');
+    abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
 }
 
 $start = sprintf('%04d-%02d-01', $year, $month);

@@ -245,11 +245,9 @@ require __DIR__ . '/../../includes/header.php';
         <a href="<?= e(url('modules/schedules/longshift_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-soft btn-sm rounded-pill px-3">
             <i class="bi bi-clock-history me-1"></i>Laporan Longshift
         </a>
-        <?php if ($role !== 'admin_cabang'): ?>
-            <a href="<?= e(url('modules/schedules/bko_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-primary btn-sm rounded-pill px-3">
-                <i class="bi bi-file-earmark-bar-graph me-1"></i>Rekap BKO
-            </a>
-        <?php endif; ?>
+        <a href="<?= e(url('modules/schedules/bko_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-primary btn-sm rounded-pill px-3">
+            <i class="bi bi-file-earmark-bar-graph me-1"></i>Rekap BKO
+        </a>
     </div>
 </div>
 
@@ -398,7 +396,7 @@ require __DIR__ . '/../../includes/header.php';
                     </div>
                 </div>
 
-                <?php if ($isAdmin): ?>
+                <?php if ($isAdmin || $role === 'admin_cabang'): ?>
                     <div class="mb-3">
                         <label class="form-label" for="schBranch">Cabang Tugas</label>
                         <select class="form-select" name="assigned_branch_id" id="schBranch">

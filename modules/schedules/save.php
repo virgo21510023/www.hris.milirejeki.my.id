@@ -75,7 +75,7 @@ if ($action === 'save') {
         redirect($backUrl);
     }
 
-    // SPV hanya boleh mengatur karyawan di cabangnya & tidak boleh menugaskan ke cabang lain (BKO khusus Admin DC)
+    // SPV & Admin Cabang hanya boleh mengatur karyawan di cabangnya; Admin Cabang boleh menugaskan BKO ke cabang lain
     if (!$isAdmin) {
         if ((int) $emp['origin_branch_id'] !== (int) $u['branch_id']) {
             $msg = 'Anda hanya dapat mengatur jadwal karyawan cabang Anda.';
@@ -83,17 +83,12 @@ if ($action === 'save') {
             flash('danger', $msg);
             redirect($backUrl);
         }
-        $branchId = (int) $u['branch_id'];
         if ($isAdminCabang) {
-            // Jadwal BKO lintas cabang hanya boleh diubah SPV / Admin DC
-            $stBko = $pdo->prepare('SELECT is_bko FROM schedules WHERE employee_id = ? AND work_date = ?');
-            $stBko->execute([$empId, $workDate]);
-            if ((int) $stBko->fetchColumn() === 1) {
-                $msg = 'Jadwal perbantuan (BKO) hanya dapat diubah oleh SPV atau Admin DC.';
-                if ($isAjax) json_response(['ok' => false, 'message' => $msg], 403);
-                flash('danger', $msg);
-                redirect($backUrl);
+            if ($branchId <= 0) {
+                $branchId = (int) ($emp['origin_branch_id'] ?? $u['branch_id']);
             }
+        } else {
+            $branchId = (int) $u['branch_id'];
         }
     } elseif ($branchId <= 0) {
         $branchId = (int) ($emp['origin_branch_id'] ?? 0);
@@ -175,16 +170,6 @@ if ($action === 'delete') {
             flash('danger', $msg);
             redirect($backUrl);
         }
-        if ($isAdminCabang) {
-            $stBko = $pdo->prepare('SELECT is_bko FROM schedules WHERE employee_id = ? AND work_date = ?');
-            $stBko->execute([$empId, $workDate]);
-            if ((int) $stBko->fetchColumn() === 1) {
-                $msg = 'Jadwal perbantuan (BKO) hanya dapat dihapus oleh SPV atau Admin DC.';
-                if ($isAjax) json_response(['ok' => false, 'message' => $msg], 403);
-                flash('danger', $msg);
-                redirect($backUrl);
-            }
-        }
     }
 
     $pdo->prepare('DELETE FROM schedules WHERE employee_id = ? AND work_date = ?')->execute([$empId, $workDate]);
@@ -225,10 +210,6 @@ if ($action === 'copy_prev_week') {
     if (!$isAdmin && $branchId <= 0) {
         flash('danger', 'Akun Anda belum terhubung ke cabang.');
         redirect($backUrl);
-    }
-    if ($isAdminCabang) {
-        // Admin Cabang tidak menyalin jadwal BKO (lintas cabang)
-        $sql .= ' AND s.is_bko = 0';
     }
 
     $st = $pdo->prepare($sql);

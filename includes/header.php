@@ -66,6 +66,7 @@ if ($role === 'admin_dc') {
         ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'bi-grid-1x2', 'href' => 'modules/dashboard/index.php'],
         ['section' => 'Operasional Cabang'],
         ['key' => 'schedules', 'label' => 'Jadwal Cabang', 'icon' => 'bi-calendar-week', 'href' => 'modules/schedules/index.php'],
+        ['key' => 'bko_report', 'label' => 'Laporan BKO', 'icon' => 'bi-file-earmark-bar-graph', 'href' => 'modules/schedules/bko_report.php'],
         ['key' => 'longshift_report', 'label' => 'Laporan Longshift', 'icon' => 'bi-clock-history', 'href' => 'modules/schedules/longshift_report.php'],
         ['key' => 'attendance', 'label' => 'Rekap Absensi Cabang', 'icon' => 'bi-fingerprint', 'href' => 'modules/attendances/index.php'],
         ['key' => 'leaves', 'label' => 'Riwayat Izin', 'icon' => 'bi-envelope-paper', 'href' => 'modules/leaves/index.php', 'badge' => $pendingLeaves],
