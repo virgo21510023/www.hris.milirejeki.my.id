@@ -105,7 +105,7 @@ if ($role === 'admin_dc' || $branchScoped) {
            ORDER BY DAY(e.birth_date), e.full_name LIMIT 15'
         )->fetchAll();
 
-        $contracts = $pdo->query(
+        $contracts = $role === 'admin_cabang' ? [] : $pdo->query(
             "SELECT e.id, e.full_name, e.contract_end_date, e.employment_status, b.name AS branch_name,
                     DATEDIFF(e.contract_end_date, CURDATE()) AS days_left
                FROM employees e LEFT JOIN branches b ON b.id = e.origin_branch_id
@@ -243,6 +243,7 @@ if ($role === 'admin_dc' || $branchScoped) {
             </div>
         </div>
 
+        <?php if ($role !== 'admin_cabang'): ?>
         <div class="col-lg-6">
             <div class="card-soft h-100">
                 <div class="card-header d-flex align-items-center gap-2">
@@ -273,6 +274,7 @@ if ($role === 'admin_dc' || $branchScoped) {
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <div class="col-lg-6">
             <div class="card-soft h-100">
