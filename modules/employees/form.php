@@ -11,9 +11,10 @@ $activeMenu = 'employees';
 $pageTitle  = $isEdit ? 'Ubah Karyawan' : 'Tambah Karyawan';
 
 $data = [
-    'nik' => '', 'pin_mesin' => '', 'full_name' => '', 'email' => '', 'phone' => '',
+    'nik' => '', 'pin_mesin' => '', 'full_name' => '', 'gender' => '', 'email' => '', 'phone' => '',
+    'no_ktp' => '', 'bank_name' => '', 'bank_account' => '',
     'origin_branch_id' => (string) input('branch', ''), 'position' => '', 'join_date' => date('Y-m-d'),
-    'birth_date' => '', 'base_salary' => '0', 'employment_status' => 'aktif', 'contract_end_date' => '',
+    'birth_date' => '', 'base_salary' => '0', 'employment_status' => 'aktif', 'contract_end_date' => '', 'resign_date' => '',
 ];
 $account = null;
 
@@ -54,7 +55,7 @@ if (is_post()) {
 
     $acc['enabled']  = isset($_POST['acc_enabled']);
     $acc['username'] = strtolower((string) input('acc_username'));
-    $acc['role']     = in_array(input('acc_role'), ['karyawan', 'spv'], true) ? (string) input('acc_role') : 'karyawan';
+    $acc['role']     = in_array(input('acc_role'), ['karyawan', 'spv', 'admin_cabang'], true) ? (string) input('acc_role') : 'karyawan';
     $accPassword     = (string) ($_POST['acc_password'] ?? '');
 
     // --- Validasi data karyawan ---
@@ -85,11 +86,23 @@ if (is_post()) {
     } elseif (mb_strlen($data['full_name']) > 120) {
         $errors['full_name'] = 'Nama maksimal 120 karakter.';
     }
+    if ($data['gender'] !== '' && !in_array($data['gender'], ['L', 'P'], true)) {
+        $errors['gender'] = 'Jenis kelamin tidak valid.';
+    }
     if ($data['email'] !== '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
         $errors['email'] = 'Format email tidak valid.';
     }
     if ($data['phone'] !== '' && !preg_match('/^[0-9+\-\s]{8,25}$/', $data['phone'])) {
         $errors['phone'] = 'Nomor telepon 8–25 digit.';
+    }
+    if ($data['no_ktp'] !== '' && !preg_match('/^\d{10,20}$/', $data['no_ktp'])) {
+        $errors['no_ktp'] = 'No. KTP harus berupa 10–20 digit angka.';
+    }
+    if (mb_strlen($data['bank_name']) > 30) {
+        $errors['bank_name'] = 'Nama bank maksimal 30 karakter.';
+    }
+    if ($data['bank_account'] !== '' && !preg_match('/^[0-9\-\s]{5,40}$/', $data['bank_account'])) {
+        $errors['bank_account'] = 'No. rekening tidak valid (5–40 karakter angka).';
     }
     if (!in_array((int) $data['origin_branch_id'], $branchIds, true)) {
         $errors['origin_branch_id'] = 'Pilih cabang asal.';
@@ -120,6 +133,9 @@ if (is_post()) {
             $errors['contract_end_date'] = 'Akhir kontrak tidak boleh sebelum tanggal masuk.';
         }
     }
+    if ($data['resign_date'] !== '' && !valid_date($data['resign_date'])) {
+        $errors['resign_date'] = 'Tanggal resign tidak valid.';
+    }
 
     // --- Validasi akun login (opsional) ---
     if ($acc['enabled']) {
@@ -141,28 +157,30 @@ if (is_post()) {
 
     if (!$errors) {
         $params = [
-            $data['nik'], $data['pin_mesin'] ?: null, $data['full_name'], $data['email'] ?: null, $data['phone'] ?: null,
+            $data['nik'], $data['pin_mesin'] ?: null, $data['full_name'], $data['gender'] ?: null,
+            $data['email'] ?: null, $data['phone'] ?: null, $data['no_ktp'] ?: null,
+            $data['bank_name'] !== '' ? strtoupper($data['bank_name']) : null, $data['bank_account'] ?: null,
             (int) $data['origin_branch_id'], $data['position'] ?: null, $data['join_date'], $data['birth_date'] ?: null,
-            $data['base_salary'], $data['employment_status'], $data['contract_end_date'] ?: null,
+            $data['base_salary'], $data['employment_status'], $data['contract_end_date'] ?: null, $data['resign_date'] ?: null,
         ];
         try {
             $pdo->beginTransaction();
             if ($isEdit) {
                 $params[] = $id;
-                $pdo->prepare('UPDATE employees SET nik=?, pin_mesin=?, full_name=?, email=?, phone=?, origin_branch_id=?, position=?,
-                               join_date=?, birth_date=?, base_salary=?, employment_status=?, contract_end_date=? WHERE id=?')
+                $pdo->prepare('UPDATE employees SET nik=?, pin_mesin=?, full_name=?, gender=?, email=?, phone=?, no_ktp=?, bank_name=?, bank_account=?, origin_branch_id=?, position=?,
+                               join_date=?, birth_date=?, base_salary=?, employment_status=?, contract_end_date=?, resign_date=? WHERE id=?')
                     ->execute($params);
                 $empId = $id;
             } else {
-                $pdo->prepare('INSERT INTO employees (nik, pin_mesin, full_name, email, phone, origin_branch_id, position,
-                               join_date, birth_date, base_salary, employment_status, contract_end_date)
-                               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+                $pdo->prepare('INSERT INTO employees (nik, pin_mesin, full_name, gender, email, phone, no_ktp, bank_name, bank_account, origin_branch_id, position,
+                               join_date, birth_date, base_salary, employment_status, contract_end_date, resign_date)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
                     ->execute($params);
                 $empId = (int) $pdo->lastInsertId();
             }
 
             // Sinkronisasi akun login
-            $branchForUser = $acc['role'] === 'spv' ? (int) $data['origin_branch_id'] : null;
+            $branchForUser = in_array($acc['role'], ['spv', 'admin_cabang'], true) ? (int) $data['origin_branch_id'] : null;
             $active = $acc['enabled'] && $data['employment_status'] !== 'resign' ? 1 : 0;
             if ($acc['enabled'] && !$account) {
                 $pdo->prepare('INSERT INTO users (username, email, password_hash, role, employee_id, branch_id, is_active) VALUES (?,?,?,?,?,?,?)')
@@ -226,17 +244,31 @@ require __DIR__ . '/../../includes/header.php';
                         <input type="text" inputmode="numeric" class="form-control<?= invalid_class($errors, 'pin_mesin') ?>" id="pin_mesin" name="pin_mesin" value="<?= e($data['pin_mesin']) ?>" maxlength="20" pattern="\d{1,20}">
                         <div class="invalid-feedback"><?= e($errors['pin_mesin'] ?? 'Hanya angka.') ?></div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-4 col-6">
+                        <label class="form-label" for="gender">Jenis Kelamin</label>
+                        <select class="form-select<?= invalid_class($errors, 'gender') ?>" id="gender" name="gender">
+                            <option value="">— Pilih —</option>
+                            <option value="L" <?= $sel($data['gender'], 'L') ?>>Laki-laki (L)</option>
+                            <option value="P" <?= $sel($data['gender'], 'P') ?>>Perempuan (P)</option>
+                        </select>
+                        <div class="invalid-feedback"><?= e($errors['gender'] ?? 'Jenis kelamin tidak valid.') ?></div>
+                    </div>
+                    <div class="col-md-4 col-6">
                         <label class="form-label" for="birth_date">Tanggal Lahir</label>
                         <input type="date" class="form-control<?= invalid_class($errors, 'birth_date') ?>" id="birth_date" name="birth_date" value="<?= e($data['birth_date']) ?>" max="<?= date('Y-m-d', strtotime('-15 years')) ?>">
                         <div class="invalid-feedback"><?= e($errors['birth_date'] ?? 'Tanggal lahir tidak valid.') ?></div>
                     </div>
                     <div class="col-md-4">
+                        <label class="form-label" for="no_ktp">No. KTP (NIK Kependudukan)</label>
+                        <input type="text" inputmode="numeric" class="form-control<?= invalid_class($errors, 'no_ktp') ?>" id="no_ktp" name="no_ktp" value="<?= e($data['no_ktp']) ?>" maxlength="20" pattern="\d{10,20}" placeholder="16 digit KTP">
+                        <div class="invalid-feedback"><?= e($errors['no_ktp'] ?? 'No. KTP 10–20 digit angka.') ?></div>
+                    </div>
+                    <div class="col-md-6">
                         <label class="form-label" for="phone">No. Telepon / WA</label>
                         <input type="tel" class="form-control<?= invalid_class($errors, 'phone') ?>" id="phone" name="phone" value="<?= e($data['phone']) ?>" maxlength="25" pattern="[0-9+\-\s]{8,25}" placeholder="08xxxxxxxxxx">
                         <div class="invalid-feedback"><?= e($errors['phone'] ?? 'Nomor telepon 8–25 digit.') ?></div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label" for="email">Email</label>
                         <input type="email" class="form-control<?= invalid_class($errors, 'email') ?>" id="email" name="email" value="<?= e($data['email']) ?>" maxlength="120" placeholder="nama@email.com">
                         <div class="invalid-feedback"><?= e($errors['email'] ?? 'Format email tidak valid.') ?></div>
@@ -247,7 +279,7 @@ require __DIR__ . '/../../includes/header.php';
         </div>
 
         <div class="card-soft mb-3">
-            <div class="card-header"><i class="bi bi-briefcase me-1 text-primary"></i> Kepegawaian</div>
+            <div class="card-header"><i class="bi bi-briefcase me-1 text-primary"></i> Kepegawaian &amp; Rekening</div>
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -268,12 +300,12 @@ require __DIR__ . '/../../includes/header.php';
                         </datalist>
                         <div class="invalid-feedback"><?= e($errors['position'] ?? '') ?></div>
                     </div>
-                    <div class="col-md-4 col-6">
+                    <div class="col-md-3 col-6">
                         <label class="form-label required" for="join_date">Tanggal Masuk</label>
                         <input type="date" class="form-control<?= invalid_class($errors, 'join_date') ?>" id="join_date" name="join_date" value="<?= e($data['join_date']) ?>" required>
                         <div class="invalid-feedback"><?= e($errors['join_date'] ?? 'Tanggal masuk wajib diisi.') ?></div>
                     </div>
-                    <div class="col-md-4 col-6">
+                    <div class="col-md-3 col-6">
                         <label class="form-label required" for="employment_status">Status</label>
                         <select class="form-select<?= invalid_class($errors, 'employment_status') ?>" id="employment_status" name="employment_status" required>
                             <option value="aktif" <?= $sel($data['employment_status'], 'aktif') ?>>Aktif</option>
@@ -281,13 +313,18 @@ require __DIR__ . '/../../includes/header.php';
                             <option value="resign" <?= $sel($data['employment_status'], 'resign') ?>>Resign</option>
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3 col-6">
                         <label class="form-label" for="contract_end_date">Akhir Kontrak</label>
                         <input type="date" class="form-control<?= invalid_class($errors, 'contract_end_date') ?>" id="contract_end_date" name="contract_end_date" value="<?= e($data['contract_end_date']) ?>">
                         <div class="invalid-feedback"><?= e($errors['contract_end_date'] ?? 'Tanggal tidak valid.') ?></div>
-                        <div class="form-text">Kosongkan untuk karyawan tetap.</div>
+                        <div class="form-text">Kosongkan jika tetap.</div>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-3 col-6">
+                        <label class="form-label" for="resign_date">Tanggal Resign</label>
+                        <input type="date" class="form-control<?= invalid_class($errors, 'resign_date') ?>" id="resign_date" name="resign_date" value="<?= e($data['resign_date']) ?>">
+                        <div class="invalid-feedback"><?= e($errors['resign_date'] ?? 'Tanggal tidak valid.') ?></div>
+                    </div>
+                    <div class="col-md-4">
                         <label class="form-label" for="base_salary">Gaji Pokok</label>
                         <div class="input-group has-validation">
                             <span class="input-group-text" style="border-radius:10px 0 0 10px">Rp</span>
@@ -295,6 +332,19 @@ require __DIR__ . '/../../includes/header.php';
                                    value="<?= e(number_format((float) $data['base_salary'], 0, ',', '.')) ?>" maxlength="16">
                             <div class="invalid-feedback"><?= e($errors['base_salary'] ?? 'Harus berupa angka.') ?></div>
                         </div>
+                    </div>
+                    <div class="col-md-3 col-5">
+                        <label class="form-label" for="bank_name">Nama Bank</label>
+                        <input type="text" class="form-control text-uppercase<?= invalid_class($errors, 'bank_name') ?>" id="bank_name" name="bank_name" value="<?= e($data['bank_name']) ?>" maxlength="30" list="bankList" placeholder="MANDIRI, BCA...">
+                        <datalist id="bankList">
+                            <?php foreach (['MANDIRI', 'BCA', 'BRI', 'BNI', 'BSI', 'CIMB NIAGA', 'BTN', 'PERMATA'] as $bk): ?><option value="<?= e($bk) ?>"><?php endforeach; ?>
+                        </datalist>
+                        <div class="invalid-feedback"><?= e($errors['bank_name'] ?? '') ?></div>
+                    </div>
+                    <div class="col-md-5 col-7">
+                        <label class="form-label" for="bank_account">No. Rekening</label>
+                        <input type="text" inputmode="numeric" class="form-control<?= invalid_class($errors, 'bank_account') ?>" id="bank_account" name="bank_account" value="<?= e($data['bank_account']) ?>" maxlength="40" placeholder="Nomor rekening gaji">
+                        <div class="invalid-feedback"><?= e($errors['bank_account'] ?? 'Nomor rekening tidak valid.') ?></div>
                     </div>
                 </div>
             </div>
@@ -319,6 +369,7 @@ require __DIR__ . '/../../includes/header.php';
                         <label class="form-label" for="acc_role">Hak Akses</label>
                         <select class="form-select" id="acc_role" name="acc_role">
                             <option value="karyawan" <?= $sel($acc['role'], 'karyawan') ?>>Karyawan</option>
+                            <option value="admin_cabang" <?= $sel($acc['role'], 'admin_cabang') ?>>Admin Cabang (cabang asal)</option>
                             <option value="spv" <?= $sel($acc['role'], 'spv') ?>>Supervisor (cabang asal)</option>
                         </select>
                     </div>
