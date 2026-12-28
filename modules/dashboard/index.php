@@ -19,8 +19,9 @@ $announcements = $pdo->query(
 /* =====================================================================
    ADMIN DC & SPV
    ===================================================================== */
-if ($role === 'admin_dc' || $role === 'spv') {
-    $branchId = $role === 'spv' ? $u['branch_id'] : null;
+$branchScoped = in_array($role, ['spv', 'admin_cabang'], true);
+if ($role === 'admin_dc' || $branchScoped) {
+    $branchId = $branchScoped ? $u['branch_id'] : null;
     $scope    = $branchId ? ' AND e.origin_branch_id = ' . (int) $branchId : '';
     $branchName = null;
     if ($branchId) {
@@ -28,7 +29,22 @@ if ($role === 'admin_dc' || $role === 'spv') {
         $st->execute([$branchId]);
         $branchName = $st->fetchColumn() ?: null;
     }
-    $spvNoBranch = $role === 'spv' && !$branchId;
+    $spvNoBranch = $branchScoped && !$branchId;
+
+    // Jadwal shift hari ini (khusus Admin Cabang): karyawan cabang sendiri
+    $todaySchedule = [];
+    if ($role === 'admin_cabang' && $branchId) {
+        $stTs = $pdo->prepare(
+            "SELECT e.full_name, s.shift_name, s.is_bko, ba.name AS assigned_name
+               FROM employees e
+          LEFT JOIN schedules s ON s.employee_id = e.id AND s.work_date = CURDATE()
+          LEFT JOIN branches ba ON ba.id = s.assigned_branch_id
+              WHERE e.origin_branch_id = ? AND e.employment_status <> 'resign'
+           ORDER BY e.full_name"
+        );
+        $stTs->execute([(int) $branchId]);
+        $todaySchedule = $stTs->fetchAll();
+    }
 
     if (!$spvNoBranch) {
         $stats = [
@@ -123,7 +139,7 @@ if ($role === 'admin_dc' || $role === 'spv') {
         <div class="card-soft"><div class="empty-state">
             <div class="empty-icon"><i class="bi bi-shop"></i></div>
             <h6 class="mt-3 text-dark">Cabang belum ditetapkan</h6>
-            <p class="small mb-0">Akun Supervisor Anda belum terhubung ke cabang. Hubungi Admin DC.</p>
+            <p class="small mb-0">Akun Anda belum terhubung ke cabang. Hubungi Admin DC.</p>
         </div></div>
     <?php else: ?>
 
@@ -134,7 +150,7 @@ if ($role === 'admin_dc' || $role === 'spv') {
             ['Karyawan Aktif', $stats['aktif'], 'bi-people', 'bg-green', true],
             ['Karyawan Magang', $stats['magang'], 'bi-mortarboard', 'bg-purple', true],
             ['SP Berjalan', $stats['sp'], 'bi-exclamation-triangle', 'bg-red', true],
-            ['Ulang Tahun Bulan Ini', count($birthdays), 'bi-gift', 'bg-amber', $role === 'spv'],
+            ['Ulang Tahun Bulan Ini', count($birthdays), 'bi-gift', 'bg-amber', $branchScoped],
         ];
         foreach ($cards as [$label, $value, $icon, $bg, $show]):
             if (!$show) continue; ?>
@@ -164,6 +180,35 @@ if ($role === 'admin_dc' || $role === 'spv') {
             </div>
         </div>
     </div>
+
+    <?php if ($role === 'admin_cabang'): ?>
+    <div class="card-soft mb-3">
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span><i class="bi bi-calendar-check me-1 text-primary"></i> Jadwal Hari Ini</span>
+            <a href="<?= e(url('modules/schedules/index.php')) ?>" class="small fw-normal">Atur jadwal &rarr;</a>
+        </div>
+        <?php if (!$todaySchedule): ?>
+            <div class="empty-state"><p class="small mb-0">Belum ada karyawan di cabang ini.</p></div>
+        <?php else: ?>
+            <ul class="list-soft">
+                <?php foreach ($todaySchedule as $ts): ?>
+                    <li>
+                        <span class="avatar avatar-sm"><?= e(initials($ts['full_name'])) ?></span>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="fw-semibold text-truncate"><?= e($ts['full_name']) ?></div>
+                            <?php if (!empty($ts['is_bko'])): ?><div class="small text-muted">BKO: <?= e($ts['assigned_name'] ?? '-') ?></div><?php endif; ?>
+                        </div>
+                        <?php if ($ts['shift_name']): ?>
+                            <span class="badge-soft badge-soft-info"><?= e($ts['shift_name']) ?></span>
+                        <?php else: ?>
+                            <span class="badge-soft badge-soft-secondary">Belum dijadwalkan</span>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </div>
+    <?php endif; ?>
 
     <div class="row g-3">
         <div class="col-lg-6">
@@ -252,7 +297,7 @@ if ($role === 'admin_dc' || $role === 'spv') {
                         <?php endforeach; ?>
                     </ul>
                     <div class="p-2 px-3 border-top text-end">
-                        <a href="<?= e(url('modules/leaves/index.php?status=menunggu')) ?>" class="small fw-semibold">Proses semua &rarr;</a>
+                        <a href="<?= e(url('modules/leaves/index.php?status=menunggu')) ?>" class="small fw-semibold"><?= $role === 'admin_cabang' ? 'Lihat semua' : 'Proses semua' ?> &rarr;</a>
                     </div>
                 <?php endif; ?>
             </div>

@@ -1,7 +1,7 @@
 <?php
 /**
  * Modul Jadwal Shift & Perbantuan (BKO).
- * - Admin DC & SPV: Matriks Mingguan / Bulanan + Modal Edit & BKO + Copy Minggu Lalu.
+ * - Admin DC, SPV & Admin Cabang (terkunci ke cabang sendiri): Matriks Mingguan / Bulanan + Modal Edit & BKO + Copy Minggu Lalu.
  * - Karyawan: Kartu jadwal mobile-friendly dengan badge Perbantuan (BKO).
  */
 declare(strict_types=1);
@@ -144,7 +144,7 @@ $year    = max(2020, min(2035, (int) input('year', date('Y'))));
 $branch  = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
 
 if (!$isAdmin && $branch <= 0) {
-    abort(403, 'Akun Supervisor Anda belum terhubung ke cabang. Hubungi Admin DC.');
+    abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
 }
 
 // Hitung rentang tanggal
@@ -217,7 +217,7 @@ require __DIR__ . '/../../includes/header.php';
 ?>
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
     <div>
-        <h2 class="h5 fw-bold mb-0">Jadwal Shift &amp; Perbantuan (BKO)</h2>
+        <h2 class="h5 fw-bold mb-0"><?= $role === 'admin_cabang' ? 'Jadwal Shift Cabang' : 'Jadwal Shift &amp; Perbantuan (BKO)' ?></h2>
         <p class="text-muted small mb-0">
             <?= $view === 'week'
                 ? tgl_id($start, true) . ' – ' . tgl_id($end, true)
@@ -414,7 +414,7 @@ require __DIR__ . '/../../includes/header.php';
 </div>
 
 <script>
-(function () {
+document.addEventListener('DOMContentLoaded', function () {
     var modalEl = document.getElementById('scheduleModal');
     if (!modalEl) return;
     var modal     = bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -541,6 +541,6 @@ require __DIR__ . '/../../includes/header.php';
             window.appToast('Terjadi kesalahan jaringan.');
         });
     });
-})();
+});
 </script>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>

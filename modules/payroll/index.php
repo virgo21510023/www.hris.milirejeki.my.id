@@ -20,7 +20,7 @@ $activeMenu = 'payroll';
 /* =====================================================================
    TAMPILAN KARYAWAN — Slip Gaji Saya
    ===================================================================== */
-if ($role === 'karyawan') {
+if (in_array($role, ['karyawan', 'admin_cabang'], true)) {
     $pageTitle = 'Slip Gaji Saya';
     $slips = [];
     if ($u['employee_id']) {

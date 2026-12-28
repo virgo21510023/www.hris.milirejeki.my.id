@@ -142,7 +142,8 @@ if ($role === 'karyawan') {
        TAMPILAN ADMIN DC & SPV (Daftar & Persetujuan)
        ===================================================================== */
     $isAdmin   = $role === 'admin_dc';
-    $pageTitle = $isAdmin ? 'Izin, Sakit & Cuti' : 'Persetujuan Izin Cabang';
+    $canDecide = in_array($role, ['admin_dc', 'spv'], true); // admin_cabang: read-only
+    $pageTitle = $isAdmin ? 'Izin, Sakit & Cuti' : ($canDecide ? 'Persetujuan Izin Cabang' : 'Riwayat Izin Cabang');
 
     $status  = (string) input('status');
     $type    = (string) input('type');
@@ -151,7 +152,7 @@ if ($role === 'karyawan') {
     $perPage = 20;
 
     if (!$isAdmin && $branch <= 0) {
-        abort(403, 'Akun Supervisor Anda belum terhubung ke cabang. Hubungi Admin DC.');
+        abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
     }
 
     $where  = [];
@@ -305,7 +306,7 @@ if ($role === 'karyawan') {
                                 <?php endif; ?>
                             </td>
                             <td class="text-end text-nowrap">
-                                <?php if ($r['status'] === 'menunggu'): ?>
+                                <?php if ($r['status'] === 'menunggu' && $canDecide): ?>
                                     <button type="button" class="btn btn-sm btn-success rounded-pill px-2 btn-decide"
                                             data-id="<?= (int) $r['id'] ?>" data-action="approve" data-name="<?= e($r['full_name']) ?>">
                                         <i class="bi bi-check-lg"></i> Setujui
@@ -315,7 +316,7 @@ if ($role === 'karyawan') {
                                         <i class="bi bi-x-lg"></i> Tolak
                                     </button>
                                 <?php else: ?>
-                                    <span class="text-muted small">Selesai</span>
+                                    <span class="text-muted small"><?= $r['status'] === 'menunggu' ? 'Menunggu SPV/Admin DC' : 'Selesai' ?></span>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -371,7 +372,7 @@ if ($role === 'karyawan') {
 </div>
 
 <script>
-(function () {
+document.addEventListener('DOMContentLoaded', function () {
     // Lightbox preview bukti
     var prevModalEl = document.getElementById('previewModal');
     if (prevModalEl) {
@@ -415,6 +416,6 @@ if ($role === 'karyawan') {
             });
         });
     }
-})();
+});
 </script>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>

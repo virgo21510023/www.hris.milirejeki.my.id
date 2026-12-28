@@ -5,7 +5,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../includes/auth.php';
-require_role('admin_dc', 'spv');
+require_role('admin_dc', 'spv', 'admin_cabang');
 require_once __DIR__ . '/AttendanceHelper.php';
 
 $pdo     = db();

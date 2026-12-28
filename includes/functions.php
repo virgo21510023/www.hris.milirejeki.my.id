@@ -149,6 +149,7 @@ function role_label(string $role): string
     return match ($role) {
         'admin_dc' => 'Admin DC',
         'spv'      => 'Supervisor',
+        'admin_cabang' => 'Admin Cabang',
         'karyawan' => 'Karyawan',
         default    => ucfirst($role),
     };

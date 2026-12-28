@@ -138,7 +138,7 @@ $branch  = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
 $q       = (string) input('q');
 
 if (!$isAdmin && $branch <= 0) {
-    abort(403, 'Akun Supervisor Anda belum terhubung ke cabang. Hubungi Admin DC.');
+    abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
 }
 
 $empWhere  = ["e.employment_status <> 'resign'"];
@@ -415,7 +415,7 @@ require __DIR__ . '/../../includes/header.php';
 <?php endif; ?>
 
 <script>
-(function () {
+document.addEventListener('DOMContentLoaded', function () {
     var detEl = document.getElementById('detailModal');
     if (!detEl) return;
     var detModal = bootstrap.Modal.getOrCreateInstance(detEl);
@@ -501,6 +501,6 @@ require __DIR__ . '/../../includes/header.php';
                 }).catch(function () { btn.disabled = false; window.appToast('Kesalahan jaringan.'); });
         });
     }
-})();
+});
 </script>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>

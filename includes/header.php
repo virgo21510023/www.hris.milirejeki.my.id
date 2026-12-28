@@ -17,7 +17,7 @@ $role = $u['role'] ?? '';
 $pendingLeaves = 0;
 if ($role === 'admin_dc') {
     $pendingLeaves = (int) db()->query("SELECT COUNT(*) FROM leave_requests WHERE status = 'menunggu'")->fetchColumn();
-} elseif ($role === 'spv' && !empty($u['branch_id'])) {
+} elseif (in_array($role, ['spv', 'admin_cabang'], true) && !empty($u['branch_id'])) {
     $stP = db()->prepare("SELECT COUNT(*) FROM leave_requests l JOIN employees e ON e.id = l.employee_id WHERE l.status = 'menunggu' AND e.origin_branch_id = ?");
     $stP->execute([(int) $u['branch_id']]);
     $pendingLeaves = (int) $stP->fetchColumn();
@@ -32,6 +32,7 @@ if ($role === 'admin_dc') {
         ['section' => 'Master Data'],
         ['key' => 'branches', 'label' => 'Cabang', 'icon' => 'bi-shop', 'href' => 'modules/branches/index.php'],
         ['key' => 'employees', 'label' => 'Karyawan', 'icon' => 'bi-people', 'href' => 'modules/employees/index.php'],
+        ['key' => 'users', 'label' => 'Manajemen User', 'icon' => 'bi-person-lock', 'href' => 'modules/users/index.php'],
         ['section' => 'Operasional'],
         ['key' => 'schedules', 'label' => 'Jadwal & BKO', 'icon' => 'bi-calendar-week', 'href' => 'modules/schedules/index.php'],
         ['key' => 'bko_report', 'label' => 'Laporan BKO', 'icon' => 'bi-file-earmark-bar-graph', 'href' => 'modules/schedules/bko_report.php'],
@@ -57,6 +58,20 @@ if ($role === 'admin_dc') {
         ['key' => 'attendance', 'label' => 'Rekap Absensi', 'icon' => 'bi-fingerprint', 'href' => 'modules/attendances/index.php'],
         ['key' => 'warnings', 'label' => 'Surat Peringatan', 'icon' => 'bi-exclamation-triangle', 'href' => 'modules/warnings/index.php'],
     ];
+} elseif ($role === 'admin_cabang') {
+    $menus = [
+        ['section' => 'Utama'],
+        ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'bi-grid-1x2', 'href' => 'modules/dashboard/index.php'],
+        ['section' => 'Operasional Cabang'],
+        ['key' => 'schedules', 'label' => 'Jadwal Cabang', 'icon' => 'bi-calendar-week', 'href' => 'modules/schedules/index.php'],
+        ['key' => 'attendance', 'label' => 'Rekap Absensi Cabang', 'icon' => 'bi-fingerprint', 'href' => 'modules/attendances/index.php'],
+        ['key' => 'leaves', 'label' => 'Riwayat Izin', 'icon' => 'bi-envelope-paper', 'href' => 'modules/leaves/index.php', 'badge' => $pendingLeaves],
+    ];
+    if (!empty($u['employee_id'])) {
+        $menus[] = ['section' => 'Menu Pribadi'];
+        $menus[] = ['key' => 'leave_create', 'label' => 'Ajukan Izin Saya', 'icon' => 'bi-plus-circle', 'href' => 'modules/leaves/create.php'];
+        $menus[] = ['key' => 'payroll', 'label' => 'Slip Gaji Saya', 'icon' => 'bi-receipt', 'href' => 'modules/payroll/index.php'];
+    }
 } else {
     $menus = [
         ['key' => 'dashboard', 'label' => 'Beranda', 'icon' => 'bi-house', 'href' => 'modules/dashboard/index.php'],

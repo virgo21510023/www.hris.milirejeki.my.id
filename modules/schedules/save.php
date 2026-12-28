@@ -6,7 +6,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../includes/auth.php';
-require_role('admin_dc', 'spv');
+require_role('admin_dc', 'spv', 'admin_cabang');
 
 if (!is_post()) {
     redirect('modules/schedules/index.php');
@@ -35,6 +35,7 @@ if (!is_string($token) || !hash_equals($_SESSION['_csrf'] ?? '', $token)) {
 $pdo     = db();
 $u       = current_user();
 $isAdmin = $u['role'] === 'admin_dc';
+$isAdminCabang = $u['role'] === 'admin_cabang'; // dikunci ke cabang sendiri & tidak boleh mengatur BKO lintas cabang
 $action  = (string) input('action', 'save');
 $backUrl = (string) input('back_url', 'modules/schedules/index.php');
 if (!str_starts_with($backUrl, 'modules/schedules/')) {
@@ -83,6 +84,17 @@ if ($action === 'save') {
             redirect($backUrl);
         }
         $branchId = (int) $u['branch_id'];
+        if ($isAdminCabang) {
+            // Jadwal BKO lintas cabang hanya boleh diubah SPV / Admin DC
+            $stBko = $pdo->prepare('SELECT is_bko FROM schedules WHERE employee_id = ? AND work_date = ?');
+            $stBko->execute([$empId, $workDate]);
+            if ((int) $stBko->fetchColumn() === 1) {
+                $msg = 'Jadwal perbantuan (BKO) hanya dapat diubah oleh SPV atau Admin DC.';
+                if ($isAjax) json_response(['ok' => false, 'message' => $msg], 403);
+                flash('danger', $msg);
+                redirect($backUrl);
+            }
+        }
     } elseif ($branchId <= 0) {
         $branchId = (int) ($emp['origin_branch_id'] ?? 0);
     }
@@ -163,6 +175,16 @@ if ($action === 'delete') {
             flash('danger', $msg);
             redirect($backUrl);
         }
+        if ($isAdminCabang) {
+            $stBko = $pdo->prepare('SELECT is_bko FROM schedules WHERE employee_id = ? AND work_date = ?');
+            $stBko->execute([$empId, $workDate]);
+            if ((int) $stBko->fetchColumn() === 1) {
+                $msg = 'Jadwal perbantuan (BKO) hanya dapat dihapus oleh SPV atau Admin DC.';
+                if ($isAjax) json_response(['ok' => false, 'message' => $msg], 403);
+                flash('danger', $msg);
+                redirect($backUrl);
+            }
+        }
     }
 
     $pdo->prepare('DELETE FROM schedules WHERE employee_id = ? AND work_date = ?')->execute([$empId, $workDate]);
@@ -199,6 +221,14 @@ if ($action === 'copy_prev_week') {
     if ($branchId > 0) {
         $sql .= ' AND e.origin_branch_id = :branch';
         $params[':branch'] = $branchId;
+    }
+    if (!$isAdmin && $branchId <= 0) {
+        flash('danger', 'Akun Anda belum terhubung ke cabang.');
+        redirect($backUrl);
+    }
+    if ($isAdminCabang) {
+        // Admin Cabang tidak menyalin jadwal BKO (lintas cabang)
+        $sql .= ' AND s.is_bko = 0';
     }
 
     $st = $pdo->prepare($sql);

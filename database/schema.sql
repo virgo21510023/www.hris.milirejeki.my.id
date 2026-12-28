@@ -73,7 +73,7 @@ CREATE TABLE `users` (
   `username`      VARCHAR(50)  NOT NULL,
   `email`         VARCHAR(120) NULL,
   `password_hash` VARCHAR(255) NOT NULL,
-  `role`          ENUM('admin_dc','spv','karyawan') NOT NULL DEFAULT 'karyawan',
+  `role`          ENUM('admin_dc','spv','admin_cabang','karyawan') NOT NULL DEFAULT 'karyawan',
   `employee_id`   INT UNSIGNED NULL,
   `branch_id`     INT UNSIGNED NULL COMMENT 'Cabang yang dinaungi (khusus SPV)',
   `is_active`     TINYINT(1)   NOT NULL DEFAULT 1,
