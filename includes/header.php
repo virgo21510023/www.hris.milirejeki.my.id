@@ -36,6 +36,7 @@ if ($role === 'admin_dc') {
         ['section' => 'Operasional'],
         ['key' => 'schedules', 'label' => 'Jadwal & BKO', 'icon' => 'bi-calendar-week', 'href' => 'modules/schedules/index.php'],
         ['key' => 'bko_report', 'label' => 'Laporan BKO', 'icon' => 'bi-file-earmark-bar-graph', 'href' => 'modules/schedules/bko_report.php'],
+        ['key' => 'longshift_report', 'label' => 'Laporan Longshift', 'icon' => 'bi-clock-history', 'href' => 'modules/schedules/longshift_report.php'],
         ['key' => 'leaves', 'label' => 'Izin & Cuti', 'icon' => 'bi-envelope-paper', 'href' => 'modules/leaves/index.php', 'badge' => $pendingLeaves],
         ['key' => 'attendance', 'label' => 'Rekap Absensi', 'icon' => 'bi-fingerprint', 'href' => 'modules/attendances/index.php'],
         ['key' => 'payroll', 'label' => 'Penggajian', 'icon' => 'bi-wallet2', 'href' => 'modules/payroll/index.php'],
@@ -54,6 +55,7 @@ if ($role === 'admin_dc') {
         ['section' => 'Operasional'],
         ['key' => 'schedules', 'label' => 'Jadwal & BKO', 'icon' => 'bi-calendar-week', 'href' => 'modules/schedules/index.php'],
         ['key' => 'bko_report', 'label' => 'Laporan BKO', 'icon' => 'bi-file-earmark-bar-graph', 'href' => 'modules/schedules/bko_report.php'],
+        ['key' => 'longshift_report', 'label' => 'Laporan Longshift', 'icon' => 'bi-clock-history', 'href' => 'modules/schedules/longshift_report.php'],
         ['key' => 'leaves', 'label' => 'Persetujuan Izin', 'icon' => 'bi-envelope-check', 'href' => 'modules/leaves/index.php', 'badge' => $pendingLeaves],
         ['key' => 'attendance', 'label' => 'Rekap Absensi', 'icon' => 'bi-fingerprint', 'href' => 'modules/attendances/index.php'],
         ['key' => 'warnings', 'label' => 'Surat Peringatan', 'icon' => 'bi-exclamation-triangle', 'href' => 'modules/warnings/index.php'],
@@ -64,6 +66,7 @@ if ($role === 'admin_dc') {
         ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'bi-grid-1x2', 'href' => 'modules/dashboard/index.php'],
         ['section' => 'Operasional Cabang'],
         ['key' => 'schedules', 'label' => 'Jadwal Cabang', 'icon' => 'bi-calendar-week', 'href' => 'modules/schedules/index.php'],
+        ['key' => 'longshift_report', 'label' => 'Laporan Longshift', 'icon' => 'bi-clock-history', 'href' => 'modules/schedules/longshift_report.php'],
         ['key' => 'attendance', 'label' => 'Rekap Absensi Cabang', 'icon' => 'bi-fingerprint', 'href' => 'modules/attendances/index.php'],
         ['key' => 'leaves', 'label' => 'Riwayat Izin', 'icon' => 'bi-envelope-paper', 'href' => 'modules/leaves/index.php', 'badge' => $pendingLeaves],
     ];

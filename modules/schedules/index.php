@@ -15,21 +15,23 @@ $role = $u['role'];
 
 const HARI_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const SHIFT_OPTIONS = [
-    'Pagi'   => ['label' => 'Pagi',   'cls' => 'shift-pagi'],
-    'Siang'  => ['label' => 'Siang',  'cls' => 'shift-siang'],
-    'Middle' => ['label' => 'Middle', 'cls' => 'shift-middle'],
-    'Full'   => ['label' => 'Full',   'cls' => 'shift-full'],
-    'Libur'  => ['label' => 'Libur',  'cls' => 'shift-libur'],
+    'Pagi'      => ['label' => 'Pagi',      'cls' => 'shift-pagi'],
+    'Siang'     => ['label' => 'Siang',     'cls' => 'shift-siang'],
+    'Middle'    => ['label' => 'Middle',    'cls' => 'shift-middle'],
+    'Full'      => ['label' => 'Full',      'cls' => 'shift-full'],
+    'Longshift' => ['label' => 'Longshift', 'cls' => 'shift-longshift'],
+    'Libur'     => ['label' => 'Libur',     'cls' => 'shift-libur'],
 ];
 
 function shift_pill_class(string $shiftName): string
 {
     $low = strtolower($shiftName);
-    if (str_contains($low, 'pagi'))   return 'shift-pagi';
-    if (str_contains($low, 'siang'))  return 'shift-siang';
-    if (str_contains($low, 'middle')) return 'shift-middle';
-    if (str_contains($low, 'full'))   return 'shift-full';
-    if (str_contains($low, 'libur'))  return 'shift-libur';
+    if (str_contains($low, 'pagi'))      return 'shift-pagi';
+    if (str_contains($low, 'siang'))     return 'shift-siang';
+    if (str_contains($low, 'middle'))    return 'shift-middle';
+    if (str_contains($low, 'full'))      return 'shift-full';
+    if (str_contains($low, 'longshift')) return 'shift-longshift';
+    if (str_contains($low, 'libur'))     return 'shift-libur';
     return 'shift-other';
 }
 
@@ -240,6 +242,9 @@ require __DIR__ . '/../../includes/header.php';
                 </button>
             </form>
         <?php endif; ?>
+        <a href="<?= e(url('modules/schedules/longshift_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-soft btn-sm rounded-pill px-3">
+            <i class="bi bi-clock-history me-1"></i>Laporan Longshift
+        </a>
         <?php if ($role !== 'admin_cabang'): ?>
             <a href="<?= e(url('modules/schedules/bko_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-primary btn-sm rounded-pill px-3">
                 <i class="bi bi-file-earmark-bar-graph me-1"></i>Rekap BKO
@@ -356,6 +361,7 @@ require __DIR__ . '/../../includes/header.php';
                 <span class="shift-pill shift-siang">Siang</span>
                 <span class="shift-pill shift-middle">Middle</span>
                 <span class="shift-pill shift-full">Full</span>
+                <span class="shift-pill shift-longshift">Longshift (08-16)</span>
                 <span class="shift-pill shift-libur">Libur</span>
                 <span class="badge-bko">BKO</span>
             </span>
@@ -383,10 +389,13 @@ require __DIR__ . '/../../includes/header.php';
                     <label class="form-label required">Pilih Shift</label>
                     <div class="d-flex flex-wrap gap-2 mb-2" id="quickShifts">
                         <?php foreach (array_keys(SHIFT_OPTIONS) as $sh): ?>
-                            <button type="button" class="btn btn-sm btn-light rounded-pill px-3 quick-shift" data-shift="<?= e($sh) ?>"><?= e($sh) ?></button>
+                            <button type="button" class="btn btn-sm btn-light rounded-pill px-3 quick-shift" data-shift="<?= e($sh) ?>"><?= e($sh === 'Longshift' ? 'Longshift (08–16)' : $sh) ?></button>
                         <?php endforeach; ?>
                     </div>
                     <input type="text" class="form-control" name="shift_name" id="schShift" required maxlength="50" placeholder="Atau ketik nama shift (mis. Pagi 07:00-15:00)">
+                    <div id="longshiftHint" class="alert alert-warning alert-soft py-2 px-3 small mt-2 mb-0 d-none">
+                        <i class="bi bi-clock-history me-1"></i><strong>Longshift (08:00 – 16:00):</strong> Toko beroperasi 1 shift pagi–sore karena ada karyawan yang tidak masuk. Tuliskan alasannya di catatan.
+                    </div>
                 </div>
 
                 <?php if ($isAdmin): ?>
@@ -405,7 +414,7 @@ require __DIR__ . '/../../includes/header.php';
 
                 <div class="mb-1">
                     <label class="form-label" for="schNotes">Catatan (opsional)</label>
-                    <input type="text" class="form-control" name="notes" id="schNotes" maxlength="255" placeholder="Mis. Gantikan kasir izin">
+                    <input type="text" class="form-control" name="notes" id="schNotes" maxlength="255" placeholder="Mis. Gantikan kasir izin / Longshift 08:00-16:00">
                 </div>
             </div>
             <div class="modal-footer border-0 pt-0 d-flex">
@@ -449,6 +458,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var branchIn  = document.getElementById('schBranch');
     var notesIn   = document.getElementById('schNotes');
     var bkoPrev   = document.getElementById('bkoPreview');
+    var longHint  = document.getElementById('longshiftHint');
     var delBtn    = document.getElementById('schDeleteBtn');
     var saveBtn   = document.getElementById('schSaveBtn');
     var activeCell = null;
@@ -460,6 +470,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (l.indexOf('siang') !== -1) return 'shift-siang';
         if (l.indexOf('middle') !== -1) return 'shift-middle';
         if (l.indexOf('full') !== -1) return 'shift-full';
+        if (l.indexOf('longshift') !== -1) return 'shift-longshift';
         if (l.indexOf('libur') !== -1) return 'shift-libur';
         return 'shift-other';
     }
@@ -478,11 +489,15 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function highlightQuick(val) {
+        var norm = (val || '').trim().toLowerCase();
         document.querySelectorAll('.quick-shift').forEach(function (b) {
-            var active = b.dataset.shift.toLowerCase() === (val || '').trim().toLowerCase();
+            var active = b.dataset.shift.toLowerCase() === norm;
             b.classList.toggle('btn-primary', active);
             b.classList.toggle('btn-light', !active);
         });
+        if (longHint) {
+            longHint.classList.toggle('d-none', norm.indexOf('longshift') === -1);
+        }
     }
 
     document.querySelectorAll('.quick-shift').forEach(function (btn) {
