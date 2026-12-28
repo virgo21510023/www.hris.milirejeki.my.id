@@ -240,9 +240,11 @@ require __DIR__ . '/../../includes/header.php';
                 </button>
             </form>
         <?php endif; ?>
-        <a href="<?= e(url('modules/schedules/bko_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-primary btn-sm rounded-pill px-3">
-            <i class="bi bi-file-earmark-bar-graph me-1"></i>Rekap BKO
-        </a>
+        <?php if ($role !== 'admin_cabang'): ?>
+            <a href="<?= e(url('modules/schedules/bko_report.php?month=' . $month . '&year=' . $year)) ?>" class="btn btn-primary btn-sm rounded-pill px-3">
+                <i class="bi bi-file-earmark-bar-graph me-1"></i>Rekap BKO
+            </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -274,6 +276,8 @@ require __DIR__ . '/../../includes/header.php';
                 <?php endfor; ?>
             </select>
         <?php endif; ?>
+
+        <input type="search" id="schQuickSearch" class="form-control form-control-sm rounded-pill" style="max-width:190px" placeholder="Cari karyawan...">
 
         <?php if ($isAdmin): ?>
             <select name="branch" class="form-select form-select-sm w-auto rounded-pill ms-md-auto" data-autosubmit>
@@ -415,6 +419,26 @@ require __DIR__ . '/../../includes/header.php';
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // Pencarian cepat nama karyawan (tanpa reload, nyaman di mobile)
+    var qInput = document.getElementById('schQuickSearch');
+    if (qInput) {
+        qInput.addEventListener('input', function () {
+            var term = qInput.value.trim().toLowerCase();
+            document.querySelectorAll('.schedule-matrix tbody tr').forEach(function (tr) {
+                var name = (tr.querySelector('.sticky-col')?.textContent || '').toLowerCase();
+                tr.style.display = term === '' || name.indexOf(term) !== -1 ? '' : 'none';
+            });
+        });
+    }
+
+    // Auto-scroll horizontal ke kolom hari ini pada layar mobile
+    var wrap = document.querySelector('.schedule-matrix-wrap');
+    var todayTh = wrap ? wrap.querySelector('thead th.col-today') : null;
+    if (wrap && todayTh && window.innerWidth < 768) {
+        var stickyW = (wrap.querySelector('.sticky-col')?.offsetWidth || 115);
+        wrap.scrollLeft = Math.max(0, todayTh.offsetLeft - stickyW - 8);
+    }
+
     var modalEl = document.getElementById('scheduleModal');
     if (!modalEl) return;
     var modal     = bootstrap.Modal.getOrCreateInstance(modalEl);

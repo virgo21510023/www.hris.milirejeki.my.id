@@ -198,18 +198,36 @@ a { color: var(--mr-primary); text-decoration: none; }
 }
 
 /* ---------- Fase 2: Jadwal, BKO & Izin ---------- */
-.schedule-matrix-wrap { max-height: 70vh; overflow: auto; }
+.schedule-matrix-wrap { max-height: 70vh; overflow: auto; -webkit-overflow-scrolling: touch; }
 .schedule-matrix th, .schedule-matrix td { min-width: 92px; border-right: 1px solid #f1f3f4; }
+.schedule-matrix thead th { position: sticky; top: 0; z-index: 2; background: #fafbfc; }
 .schedule-matrix .sticky-col {
-    position: sticky; left: 0; z-index: 2; background: #fff; min-width: 180px;
-    box-shadow: 2px 0 6px rgba(16, 24, 40, .04);
+    position: sticky; left: 0; z-index: 3; background: #fff; min-width: 180px;
+    box-shadow: 2px 0 6px rgba(16, 24, 40, .06);
 }
-.schedule-matrix thead .sticky-col { background: #fafbfc; z-index: 3; }
+.schedule-matrix thead .sticky-col { background: #fafbfc; z-index: 4; }
 .schedule-matrix .col-today { background: #f0f6ff !important; }
-.schedule-cell { cursor: pointer; transition: background .12s ease; padding: .5rem .4rem !important; }
+.schedule-cell { cursor: pointer; transition: background .12s ease; padding: .5rem .4rem !important; vertical-align: middle; }
 .schedule-cell:hover { background: #e8f0fe !important; }
+.schedule-cell:active { background: #d2e3fc !important; }
 .cell-empty { color: #dadce0; font-size: 1rem; }
 .schedule-cell:hover .cell-empty { color: var(--mr-primary); }
+
+@media (max-width: 767.98px) {
+    .filter-bar { padding: .75rem; gap: .4rem; }
+    .schedule-matrix-wrap { max-height: 66vh; }
+    .schedule-matrix th, .schedule-matrix td { min-width: 68px; padding: .45rem .25rem !important; }
+    .schedule-matrix .sticky-col {
+        min-width: 112px; max-width: 120px; padding: .45rem .5rem !important;
+    }
+    .schedule-matrix .sticky-col .fw-semibold { font-size: .78rem; max-width: 104px !important; }
+    .schedule-matrix .sticky-col .text-muted { font-size: .66rem !important; max-width: 104px !important; }
+    .schedule-cell { height: 48px; }
+    .shift-pill { font-size: .68rem; padding: .22rem .42rem; }
+    .badge-bko { font-size: .62rem; padding: .12rem .35rem; max-width: 64px; }
+    #scheduleModal .modal-dialog { margin: .5rem; align-items: flex-end; min-height: calc(100% - 1rem); }
+    #scheduleModal .quick-shift { padding: .45rem .9rem; font-size: .85rem; }
+}
 
 .shift-pill {
     display: inline-block; padding: .2rem .55rem; border-radius: 8px;
