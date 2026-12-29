@@ -1,7 +1,7 @@
 <?php
 /**
  * SimpleXLSXReader — Parser ringan .xlsx & .csv (tanpa Composer / library berat).
- * Cocok untuk shared hosting cPanel (PHP 8.x + ekstensi zip & simplexml bawaan).
+ * Mendukung multi-sheet (.xlsx): listSheets() dan pemilihan sheet berdasarkan nama/index/target.
  */
 
 declare(strict_types=1);
@@ -14,10 +14,29 @@ if (!defined('HRIS_APP')) {
 final class SimpleXLSXReader
 {
     /**
+     * Ambil daftar sheet di dalam file .xlsx.
+     * @return array<int, array{index:int, name:string, target:string}>
+     */
+    public static function listSheets(string $path): array
+    {
+        if (!is_file($path) || !class_exists('ZipArchive')) {
+            return [];
+        }
+        $zip = new ZipArchive();
+        if ($zip->open($path) !== true) {
+            return [];
+        }
+        $sheets = self::readSheetList($zip);
+        $zip->close();
+        return $sheets;
+    }
+
+    /**
      * Baca file .xlsx atau .csv menjadi array 2 dimensi [row][col].
+     * Untuk .xlsx, $sheet dapat berupa index (0-based), nama sheet, atau target XML ('xl/worksheets/sheet2.xml').
      * @return array<int, array<int, string>>
      */
-    public static function parse(string $path, string $ext = ''): array
+    public static function parse(string $path, string $ext = '', string|int|null $sheet = null): array
     {
         if (!is_file($path)) {
             throw new RuntimeException('File tidak ditemukan.');
@@ -25,9 +44,51 @@ final class SimpleXLSXReader
         $ext = strtolower($ext ?: pathinfo($path, PATHINFO_EXTENSION));
         return match ($ext) {
             'csv', 'txt' => self::parseCsv($path),
-            'xlsx'       => self::parseXlsx($path),
+            'xlsx'       => self::parseXlsx($path, $sheet),
             default      => throw new RuntimeException('Format file harus .xlsx atau .csv.'),
         };
+    }
+
+    private static function readSheetList(ZipArchive $zip): array
+    {
+        $wbXml   = $zip->getFromName('xl/workbook.xml');
+        $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        if ($wbXml === false || $relsXml === false) {
+            return [];
+        }
+
+        $relMap = [];
+        $rels = @simplexml_load_string($relsXml);
+        if ($rels && isset($rels->Relationship)) {
+            foreach ($rels->Relationship as $rel) {
+                $id     = (string) $rel['Id'];
+                $target = ltrim((string) $rel['Target'], '/');
+                if (!str_starts_with($target, 'xl/')) {
+                    $target = 'xl/' . $target;
+                }
+                $relMap[$id] = str_replace('xl/xl/', 'xl/', $target);
+            }
+        }
+
+        $sheets = [];
+        $wb = @simplexml_load_string($wbXml);
+        if ($wb && isset($wb->sheets->sheet)) {
+            $idx = 0;
+            foreach ($wb->sheets->sheet as $s) {
+                $attrs = $s->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
+                $rid   = (string) ($attrs['id'] ?? '');
+                $target = $relMap[$rid] ?? '';
+                if ($target !== '' && $zip->locateName($target) !== false) {
+                    $sheets[] = [
+                        'index'  => $idx,
+                        'name'   => (string) $s['name'],
+                        'target' => $target,
+                    ];
+                }
+                $idx++;
+            }
+        }
+        return $sheets;
     }
 
     private static function parseCsv(string $path): array
@@ -68,7 +129,7 @@ final class SimpleXLSXReader
         return $rows;
     }
 
-    private static function parseXlsx(string $path): array
+    private static function parseXlsx(string $path, string|int|null $sheet = null): array
     {
         if (!class_exists('ZipArchive')) {
             throw new RuntimeException('Ekstensi PHP ZipArchive tidak aktif. Gunakan format CSV atau aktifkan ekstensi zip di cPanel.');
@@ -122,10 +183,30 @@ final class SimpleXLSXReader
             }
         }
 
-        // 3. Sheet pertama
-        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        // 3. Tentukan worksheet target
+        $sheetTarget = null;
+        $sheetList   = self::readSheetList($zip);
+        if ($sheet !== null && $sheetList) {
+            foreach ($sheetList as $s) {
+                if (is_int($sheet) && $s['index'] === $sheet) {
+                    $sheetTarget = $s['target'];
+                    break;
+                }
+                if (is_string($sheet) && ($s['name'] === $sheet || $s['target'] === $sheet)) {
+                    $sheetTarget = $s['target'];
+                    break;
+                }
+            }
+        }
+        if ($sheetTarget === null && $sheetList) {
+            $sheetTarget = $sheetList[0]['target'];
+        }
+
+        $sheetXml = $sheetTarget !== null ? $zip->getFromName($sheetTarget) : false;
         if ($sheetXml === false) {
-            // Fallback: cari sheet pertama di dalam arsip
+            $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        }
+        if ($sheetXml === false) {
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = $zip->getNameIndex($i);
                 if (preg_match('#^xl/worksheets/sheet\d+\.xml$#', $name)) {
@@ -163,6 +244,8 @@ final class SimpleXLSXReader
                     $val = $sharedStrings[(int) $c->v] ?? '';
                 } elseif ($type === 'inlineStr') {
                     $val = (string) ($c->is->t ?? '');
+                } elseif ($type === 'e') {
+                    $val = ''; // lewati nilai error Excel seperti #N/A, #REF!
                 } elseif (isset($c->v)) {
                     $raw = (string) $c->v;
                     if (is_numeric($raw) && isset($dateStyles[$style])) {

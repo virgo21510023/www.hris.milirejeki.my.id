@@ -192,6 +192,7 @@ CREATE TABLE `payrolls` (
   `deduction_loan` DECIMAL(14,2) NOT NULL DEFAULT 0,
   `deduction_bpjs` DECIMAL(14,2) NOT NULL DEFAULT 0,
   `net_salary`     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  `detail_json`    TEXT          NULL,
   `pdf_path`       VARCHAR(255)  NULL,
   `email_status`   ENUM('pending','sent','failed') NOT NULL DEFAULT 'pending',
   `sent_at`        DATETIME      NULL,

@@ -24,6 +24,10 @@ final class PayrollHelper
             if ($col && !str_contains((string) $col['Type'], 'sending')) {
                 $pdo->exec("ALTER TABLE payroll_periods MODIFY `status` ENUM('draft','locked','sending','sent') NOT NULL DEFAULT 'draft'");
             }
+            $det = $pdo->query("SHOW COLUMNS FROM payrolls LIKE 'detail_json'")->fetch();
+            if (!$det) {
+                $pdo->exec("ALTER TABLE payrolls ADD COLUMN `detail_json` TEXT NULL AFTER `net_salary`");
+            }
         } catch (Throwable) {
         }
     }
@@ -60,7 +64,6 @@ final class PayrollHelper
             @mkdir($dir, 0755, true);
         }
 
-        // Gunakan nama file yang sudah ada atau buat nama acak aman
         if (!empty($row['pdf_path']) && str_starts_with($row['pdf_path'], 'temp/slips/')) {
             $relPath = $row['pdf_path'];
         } else {
@@ -68,93 +71,154 @@ final class PayrollHelper
         }
         $fullPath = ROOT_PATH . '/' . $relPath;
 
+        $detail = [];
+        if (!empty($row['detail_json'])) {
+            $decoded = json_decode((string) $row['detail_json'], true);
+            if (is_array($decoded)) {
+                $detail = $decoded;
+            }
+        }
+        $isMR = ($detail['format'] ?? '') === 'mili_rejeki';
+
         $pdf = new SimplePDF(595.28, 419.53); // A5 Landscape
 
         // Kop Perusahaan
         $pdf->setFillColor(26, 115, 232);
-        $pdf->rect(24, 20, 547.28, 44, 'F');
+        $pdf->rect(24, 18, 547.28, 42, 'F');
         $pdf->setTextColor(255, 255, 255);
-        $pdf->text(36, 38, 'CV. MILI REJEKI', 14, 'F2');
-        $pdf->text(36, 53, 'Distribution Center & Jaringan Retail · HRD Internal', 8.5, 'F1');
-        $pdf->text(558, 38, 'SLIP GAJI KARYAWAN', 12, 'F2', 'R');
-        $pdf->text(558, 53, 'Periode: ' . BULAN_ID[$month] . ' ' . $year, 9, 'F1', 'R');
+        $pdf->text(36, 35, 'CV. MILI REJEKI', 14, 'F2');
+        $pdf->text(36, 49, 'Distribution Center & Jaringan Retail · HRD Internal', 8.5, 'F1');
+        $pdf->text(558, 35, 'SLIP GAJI KARYAWAN', 12, 'F2', 'R');
+        $pdf->text(558, 49, 'Periode: ' . BULAN_ID[$month] . ' ' . $year, 9, 'F1', 'R');
 
         // Identitas Karyawan
         $pdf->setTextColor(31, 41, 55);
         $pdf->setDrawColor(226, 232, 240);
-        $pdf->rect(24, 72, 547.28, 52, 'S');
-        $pdf->text(34, 88,  'NIK', 8.5, 'F2');           $pdf->text(95, 88,  ': ' . $row['nik'], 8.5);
-        $pdf->text(34, 102, 'Nama', 8.5, 'F2');          $pdf->text(95, 102, ': ' . $row['full_name'], 8.5, 'F2');
-        $pdf->text(34, 116, 'Jabatan', 8.5, 'F2');       $pdf->text(95, 116, ': ' . ($row['position'] ?: '-'), 8.5);
-        $pdf->text(320, 88,  'Cabang Asal', 8.5, 'F2');  $pdf->text(390, 88,  ': ' . ($row['branch_name'] ?: '-'), 8.5);
-        $pdf->text(320, 102, 'Status', 8.5, 'F2');       $pdf->text(390, 102, ': ' . ucfirst($row['employment_status']), 8.5);
-        $pdf->text(320, 116, 'Tgl Cetak', 8.5, 'F2');    $pdf->text(390, 116, ': ' . tgl_id(date('Y-m-d')), 8.5);
+        $pdf->rect(24, 68, 547.28, 52, 'S');
+        $branchDisp = !empty($detail['penempatan']) ? (string) $detail['penempatan'] : (string) ($row['branch_name'] ?: '-');
+        $posDisp    = !empty($detail['jabatan']) ? (string) $detail['jabatan'] : (string) ($row['position'] ?: '-');
+        $statDisp   = !empty($detail['status']) ? ucfirst(strtolower((string) $detail['status'])) : ucfirst((string) $row['employment_status']);
+
+        $pdf->text(34, 83,  'NIK', 8.2, 'F2');       $pdf->text(90, 83,  ': ' . $row['nik'], 8.2);
+        $pdf->text(34, 97,  'Nama', 8.2, 'F2');      $pdf->text(90, 97,  ': ' . $row['full_name'], 8.2, 'F2');
+        $pdf->text(34, 111, 'Jabatan', 8.2, 'F2');   $pdf->text(90, 111, ': ' . $posDisp, 8.2);
+
+        $pdf->text(318, 83,  'Penempatan', 8.2, 'F2'); $pdf->text(392, 83,  ': ' . $branchDisp, 8.2);
+        if ($isMR) {
+            $hadir = (string) ($detail['kehadiran'] ?? '-');
+            $izin  = (string) ($detail['izin'] ?? '0');
+            $kat   = (string) ($detail['kategori'] ?? '-');
+            $pdf->text(318, 97,  'Status', 8.2, 'F2');      $pdf->text(392, 97,  ': ' . $statDisp . ($kat !== '' && $kat !== '-' ? " ({$kat})" : ''), 8.2);
+            $pdf->text(318, 111, 'Kehadiran', 8.2, 'F2');   $pdf->text(392, 111, ': ' . $hadir . ' hr  |  Izin: ' . ($izin !== '' ? $izin : '0') . ' hr', 8.2);
+        } else {
+            $pdf->text(318, 97,  'Status', 8.2, 'F2');    $pdf->text(392, 97,  ': ' . $statDisp, 8.2);
+            $pdf->text(318, 111, 'Tgl Cetak', 8.2, 'F2'); $pdf->text(392, 111, ': ' . tgl_id(date('Y-m-d')), 8.2);
+        }
+
+        // Susun rincian penerimaan & potongan
+        if ($isMR) {
+            $incomes = [
+                ['Gaji Pokok (GP)', (float) ($detail['gp'] ?? $row['base_salary'])],
+                ['Bonus', (float) ($detail['bonus'] ?? 0)],
+                ['Insentif Pesan Antar', (float) ($detail['insentif_pesan_antar'] ?? 0)],
+                [
+                    'Lembur' . (!empty($detail['lembur_hari']) ? ' (' . $detail['lembur_hari'] . ' hari)' : ''),
+                    (float) ($detail['lembur_nominal'] ?? 0),
+                ],
+                ['Transport', (float) ($detail['transport'] ?? 0)],
+                ['Tunjangan Keluarga', (float) ($detail['tunjangan_keluarga'] ?? 0)],
+                ['Tunjangan Admin', (float) ($detail['tunjangan_admin'] ?? 0)],
+            ];
+            $deductions = [
+                ['Potongan BPJS', (float) ($detail['bpjs'] ?? $row['deduction_bpjs'])],
+                ['Potongan Kasbon', (float) ($detail['kasbon'] ?? 0)],
+            ];
+            $tabungan = (float) ($detail['tabungan'] ?? 0);
+            if (!empty($detail['is_resign']) && $tabungan > 0) {
+                $incomes[] = ['Pengembalian Tabungan', $tabungan];
+            } else {
+                $deductions[] = ['Tabungan', $tabungan];
+            }
+            $rowStep = 13.5;
+            $boxH    = 134;
+            $lineY   = 258;
+            $totY    = 271;
+            $netBoxY = 286;
+            $footY   = 350;
+        } else {
+            $incomes = [
+                ['Gaji Pokok', (float) $row['base_salary']],
+                ['Tunjangan', (float) $row['allowance']],
+                ['Lembur / Bonus', (float) $row['overtime']],
+                ['Insentif Perbantuan (BKO)', (float) $row['bko_incentive']],
+            ];
+            $deductions = [
+                ['Potongan Terlambat', (float) $row['deduction_late']],
+                ['Potongan Kasbon / Pinjaman', (float) $row['deduction_loan']],
+                ['Potongan BPJS / Lainnya', (float) $row['deduction_bpjs']],
+            ];
+            $rowStep = 18;
+            $boxH    = 112;
+            $lineY   = 240;
+            $totY    = 253;
+            $netBoxY = 272;
+            $footY   = 342;
+        }
 
         // Header 2 kolom: PENERIMAAN & POTONGAN
         $pdf->setFillColor(241, 245, 249);
-        $pdf->rect(24, 134, 268, 20, 'FD');
-        $pdf->rect(303.28, 134, 268, 20, 'FD');
+        $pdf->rect(24, 128, 268, 19, 'FD');
+        $pdf->rect(303.28, 128, 268, 19, 'FD');
         $pdf->setTextColor(26, 115, 232);
-        $pdf->text(34, 147, 'PENERIMAAN', 9, 'F2');
+        $pdf->text(34, 140.5, 'PENERIMAAN', 8.8, 'F2');
         $pdf->setTextColor(217, 48, 37);
-        $pdf->text(313.28, 147, 'POTONGAN', 9, 'F2');
+        $pdf->text(313.28, 140.5, 'POTONGAN', 8.8, 'F2');
 
         // Isi tabel
         $pdf->setTextColor(31, 41, 55);
-        $pdf->rect(24, 154, 268, 108, 'S');
-        $pdf->rect(303.28, 154, 268, 108, 'S');
+        $pdf->rect(24, 147, 268, $boxH, 'S');
+        $pdf->rect(303.28, 147, 268, $boxH, 'S');
 
-        $incomes = [
-            ['Gaji Pokok', (float) $row['base_salary']],
-            ['Tunjangan', (float) $row['allowance']],
-            ['Lembur / Bonus', (float) $row['overtime']],
-            ['Insentif Perbantuan (BKO)', (float) $row['bko_incentive']],
-        ];
-        $deductions = [
-            ['Potongan Terlambat', (float) $row['deduction_late']],
-            ['Potongan Kasbon / Pinjaman', (float) $row['deduction_loan']],
-            ['Potongan BPJS / Lainnya', (float) $row['deduction_bpjs']],
-        ];
-
-        $y = 172;
+        $y = $isMR ? 160 : 168;
         $totIn = 0.0;
+        $fontSz = $isMR ? 7.8 : 8.5;
         foreach ($incomes as [$lbl, $val]) {
             $totIn += $val;
-            $pdf->text(34, $y, $lbl, 8.5);
-            $pdf->text(282, $y, rupiah($val), 8.5, 'F1', 'R');
-            $y += 18;
+            $pdf->text(34, $y, $lbl, $fontSz);
+            $pdf->text(282, $y, rupiah($val), $fontSz, 'F1', 'R');
+            $y += $rowStep;
         }
-        $pdf->line(32, 242, 284, 242, 0.5);
-        $pdf->text(34, 255, 'Total Penerimaan', 9, 'F2');
-        $pdf->text(282, 255, rupiah($totIn), 9, 'F2', 'R');
+        $pdf->line(32, $lineY, 284, $lineY, 0.5);
+        $pdf->text(34, $totY, 'Total Penerimaan', 8.8, 'F2');
+        $pdf->text(282, $totY, rupiah($totIn), 8.8, 'F2', 'R');
 
-        $y = 172;
+        $y = $isMR ? 160 : 168;
         $totDed = 0.0;
         foreach ($deductions as [$lbl, $val]) {
             $totDed += $val;
-            $pdf->text(313.28, $y, $lbl, 8.5);
-            $pdf->text(561, $y, rupiah($val), 8.5, 'F1', 'R');
-            $y += 18;
+            $pdf->text(313.28, $y, $lbl, $fontSz);
+            $pdf->text(561, $y, rupiah($val), $fontSz, 'F1', 'R');
+            $y += $rowStep;
         }
-        $pdf->line(311, 242, 563, 242, 0.5);
-        $pdf->text(313.28, 255, 'Total Potongan', 9, 'F2');
-        $pdf->text(561, 255, rupiah($totDed), 9, 'F2', 'R');
+        $pdf->line(311, $lineY, 563, $lineY, 0.5);
+        $pdf->text(313.28, $totY, 'Total Potongan', 8.8, 'F2');
+        $pdf->text(561, $totY, rupiah($totDed), 8.8, 'F2', 'R');
 
         // Kotak sorotan TOTAL DITERIMA (TAKE HOME PAY)
         $net = (float) $row['net_salary'];
         $pdf->setFillColor(232, 240, 254);
         $pdf->setDrawColor(26, 115, 232);
-        $pdf->rect(24, 274, 547.28, 48, 'FD');
+        $pdf->rect(24, $netBoxY, 547.28, 46, 'FD');
         $pdf->setTextColor(21, 87, 176);
-        $pdf->text(36, 293, 'TOTAL DITERIMA (TAKE HOME PAY)', 10, 'F2');
-        $pdf->text(558, 295, rupiah($net), 14, 'F2', 'R');
+        $pdf->text(36, $netBoxY + 18, 'TOTAL DITERIMA (TAKE HOME PAY)', 9.5, 'F2');
+        $pdf->text(558, $netBoxY + 20, rupiah($net), 13.5, 'F2', 'R');
         $pdf->setTextColor(55, 65, 81);
-        $pdf->text(36, 312, 'Terbilang: ' . self::terbilang($net), 8.5, 'F1');
+        $pdf->text(36, $netBoxY + 35, 'Terbilang: ' . self::terbilang($net), 8.2, 'F1');
 
         // Footer catatan
         $pdf->setTextColor(107, 114, 128);
-        $pdf->text(24, 344, 'Catatan: Slip gaji ini diterbitkan secara elektronik oleh sistem HRIS CV. Mili Rejeki dan sah tanpa tanda tangan basah.', 7.5);
-        $pdf->text(24, 356, 'Harap jaga kerahasiaan informasi penghasilan Anda. Hubungi HRD jika terdapat ketidaksesuaian.', 7.5);
+        $pdf->text(24, $footY, 'Catatan: Slip gaji ini diterbitkan secara elektronik oleh sistem HRIS CV. Mili Rejeki dan sah tanpa tanda tangan basah.', 7.5);
+        $pdf->text(24, $footY + 12, 'Harap jaga kerahasiaan informasi penghasilan Anda. Hubungi HRD jika terdapat ketidaksesuaian.', 7.5);
 
         $pdf->save($fullPath);
         $pdo->prepare('UPDATE payrolls SET pdf_path = ? WHERE id = ?')->execute([$relPath, $row['id']]);
