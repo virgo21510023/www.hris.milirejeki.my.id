@@ -98,6 +98,20 @@ if (is_post()) {
         redirect('modules/payroll/index.php?period_id=' . $periodId);
     }
 
+    if ($action === 'publish_only' && $periodId > 0) {
+        $pdo->prepare("UPDATE payroll_periods SET status = 'locked' WHERE id = ?")->execute([$periodId]);
+        write_log('payroll', "PUBLISH_ONLY period_id={$periodId} by={$u['username']}");
+        flash('success', 'Slip gaji periode ini berhasil diterbitkan ke akun masing-masing karyawan tanpa mengirim email.');
+        redirect('modules/payroll/index.php?period_id=' . $periodId);
+    }
+
+    if ($action === 'unpublish_draft' && $periodId > 0) {
+        $pdo->prepare("UPDATE payroll_periods SET status = 'draft' WHERE id = ? AND status = 'locked'")->execute([$periodId]);
+        write_log('payroll', "UNPUBLISH_DRAFT period_id={$periodId} by={$u['username']}");
+        flash('info', 'Periode dikembalikan ke status Draft (disembunyikan dari akun karyawan).');
+        redirect('modules/payroll/index.php?period_id=' . $periodId);
+    }
+
     if ($action === 'retry_one') {
         $payId = (int) input('payroll_id', 0);
         $pdo->prepare("UPDATE payrolls SET email_status = 'pending' WHERE id = ?")->execute([$payId]);
@@ -163,15 +177,46 @@ require __DIR__ . '/../../includes/header.php';
         <form method="get" class="d-flex align-items-center gap-2">
             <label class="small fw-semibold mb-0">Periode:</label>
             <select name="period_id" class="form-select form-select-sm w-auto rounded-pill" data-autosubmit>
-                <?php foreach ($periods as $p): ?>
+                <?php
+                $statusLabels = [
+                    'draft'   => 'DRAFT',
+                    'locked'  => 'TERBIT DI AKUN',
+                    'sending' => 'MENGIRIM EMAIL',
+                    'sent'    => 'TERKIRIM',
+                ];
+                foreach ($periods as $p):
+                    $stLbl = $statusLabels[$p['status']] ?? strtoupper((string) $p['status']); ?>
                     <option value="<?= (int) $p['id'] ?>" <?= (int) $p['id'] === $periodId ? 'selected' : '' ?>>
-                        <?= e(BULAN_ID[(int) $p['period_month']] . ' ' . $p['period_year']) ?> (<?= e(strtoupper($p['status'])) ?>)
+                        <?= e(BULAN_ID[(int) $p['period_month']] . ' ' . $p['period_year']) ?> (<?= e($stLbl) ?>)
                     </option>
                 <?php endforeach; ?>
             </select>
         </form>
         <?php if ($activePeriod): ?>
             <div class="ms-md-auto d-flex flex-wrap gap-2">
+                <?php if ($activePeriod['status'] === 'draft'): ?>
+                    <form method="post" class="d-inline">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="publish_only">
+                        <input type="hidden" name="period_id" value="<?= $periodId ?>">
+                        <button type="submit" class="btn btn-success btn-sm rounded-pill px-3"
+                                data-confirm-title="Terbitkan ke akun karyawan?"
+                                data-confirm="Seluruh slip gaji periode ini akan langsung muncul di akun masing-masing karyawan (menu Slip Gaji) TANPA mengirim email.">
+                            <i class="bi bi-eye me-1"></i>Terbitkan ke Akun (Tanpa Email)
+                        </button>
+                    </form>
+                <?php elseif ($activePeriod['status'] === 'locked'): ?>
+                    <form method="post" class="d-inline">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="unpublish_draft">
+                        <input type="hidden" name="period_id" value="<?= $periodId ?>">
+                        <button type="submit" class="btn btn-outline-secondary btn-sm rounded-pill px-3"
+                                data-confirm-title="Tarik kembali ke Draft?"
+                                data-confirm="Slip gaji periode ini akan disembunyikan kembali dari akun karyawan sampai diterbitkan ulang.">
+                            <i class="bi bi-eye-slash me-1"></i>Tarik ke Draft
+                        </button>
+                    </form>
+                <?php endif; ?>
                 <form method="post" class="d-inline">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="queue_all">
