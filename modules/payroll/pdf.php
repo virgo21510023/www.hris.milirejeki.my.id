@@ -13,7 +13,7 @@ $u   = current_user();
 $id  = (int) input('id', 0);
 
 $st = $pdo->prepare(
-    'SELECT p.*, pp.period_month, pp.period_year,
+    'SELECT p.*, pp.period_month, pp.period_year, pp.status AS period_status,
             e.nik, e.full_name, e.position, e.employment_status, b.name AS branch_name
        FROM payrolls p
        JOIN payroll_periods pp ON pp.id = p.period_id
@@ -28,14 +28,19 @@ if (!$row) {
     abort(404, 'Slip gaji tidak ditemukan.');
 }
 
-// Validasi hak akses: hanya Admin DC atau karyawan pemilik slip
-if ($u['role'] !== 'admin_dc' && (int) $row['employee_id'] !== (int) ($u['employee_id'] ?? -1)) {
+// Validasi hak akses: hanya Admin DC atau karyawan pemilik slip (dan periode sudah dipublikasikan)
+$isAdmin = $u['role'] === 'admin_dc';
+if (!$isAdmin && (int) $row['employee_id'] !== (int) ($u['employee_id'] ?? -1)) {
     abort(403, 'Anda tidak berhak mengakses slip gaji ini.');
 }
+if (!$isAdmin && !in_array($row['period_status'], ['locked', 'sending', 'sent'], true)) {
+    abort(403, 'Slip gaji periode ini belum diterbitkan oleh HRD.');
+}
 
-$relPath  = $row['pdf_path'];
-$fullPath = $relPath ? ROOT_PATH . '/' . ltrim($relPath, '/') : '';
-if (!$relPath || !is_file($fullPath)) {
+$relPath   = $row['pdf_path'];
+$fullPath  = $relPath ? ROOT_PATH . '/' . ltrim($relPath, '/') : '';
+$forceRegen = $isAdmin && input('regen') === '1';
+if ($forceRegen || !$relPath || !is_file($fullPath)) {
     $relPath  = PayrollHelper::generateSlipPdf($pdo, $row);
     $fullPath = ROOT_PATH . '/' . $relPath;
 }

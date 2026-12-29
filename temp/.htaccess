@@ -1,4 +1,5 @@
-Options -Indexes
+# Blokir semua akses langsung ke file sementara & slip gaji PDF.
+# File PDF hanya boleh diunduh lewat modules/payroll/pdf.php (dengan validasi login).
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>
