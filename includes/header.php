@@ -115,9 +115,16 @@ function render_menu(array $menus, string $active): void
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="HRIS MR">
+    <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
+    <meta name="app-base" content="<?= e(url('')) ?>">
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($pageTitle) ?> &middot; <?= e(APP_NAME) ?></title>
     <?= theme_boot_script() ?>
+    <link rel="manifest" href="<?= e(url('manifest.json')) ?>">
+    <link rel="apple-touch-icon" href="<?= e(asset('img/icon-192.png')) ?>">
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
@@ -186,6 +193,21 @@ function render_menu(array $menus, string $active): void
                             <i class="bi bi-moon-stars"></i><span>Gelap</span>
                         </button>
                     </div>
+                </li>
+                <li><hr class="dropdown-divider"></li>
+                <li class="px-2 py-1">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <span class="small"><i class="bi bi-bell me-2"></i>Notifikasi Pengumuman</span>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="pushNotifToggle" disabled>
+                        </div>
+                    </div>
+                    <div id="pushNotifStatus" class="text-muted" style="font-size:.7rem;padding-left:1.5rem">Memeriksa dukungan...</div>
+                </li>
+                <li id="pwaInstallItem" class="d-none">
+                    <button type="button" class="dropdown-item rounded-3 text-primary" id="pwaInstallBtn">
+                        <i class="bi bi-phone-flip me-2"></i>Install Aplikasi (Home Screen)
+                    </button>
                 </li>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item rounded-3" href="<?= e(url('modules/auth/account.php')) ?>"><i class="bi bi-person-gear me-2"></i>Ubah Username &amp; Password</a></li>

@@ -356,3 +356,177 @@
         applyTheme(getPref());
     }
 })();
+
+/* ---------- PWA (Add to Home Screen) & Web Push Notification ---------- */
+(function () {
+    var baseMeta = document.querySelector('meta[name="app-base"]');
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    var baseUrl  = baseMeta ? baseMeta.getAttribute('content').replace(/\/+$/, '') : '';
+    var csrfTok  = csrfMeta ? csrfMeta.getAttribute('content') : '';
+
+    function urlBase64ToUint8Array(base64String) {
+        var padding = '='.repeat((4 - base64String.length % 4) % 4);
+        var base64  = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        var rawData = window.atob(base64);
+        var outputArray = new Uint8Array(rawData.length);
+        for (var i = 0; i < rawData.length; ++i) {
+            outputArray[i] = rawData.charCodeAt(i);
+        }
+        return outputArray;
+    }
+
+    // 1. Add to Home Screen (beforeinstallprompt)
+    var deferredPrompt = null;
+    var installItem = document.getElementById('pwaInstallItem');
+    var installBtn  = document.getElementById('pwaInstallBtn');
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredPrompt = e;
+        if (installItem) installItem.classList.remove('d-none');
+    });
+
+    window.addEventListener('appinstalled', function () {
+        deferredPrompt = null;
+        if (installItem) installItem.classList.add('d-none');
+    });
+
+    if (installBtn) {
+        installBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            deferredPrompt.userChoice.finally(function () {
+                deferredPrompt = null;
+                if (installItem) installItem.classList.add('d-none');
+            });
+        });
+    }
+
+    // 2. Service Worker & Push Notification Toggle
+    var toggle   = document.getElementById('pushNotifToggle');
+    var statusEl = document.getElementById('pushNotifStatus');
+
+    function setStatus(text, checked, disabled) {
+        if (statusEl) statusEl.textContent = text;
+        if (toggle) {
+            toggle.checked = !!checked;
+            toggle.disabled = !!disabled;
+        }
+    }
+
+    if (!('serviceWorker' in navigator)) {
+        setStatus('Browser tidak mendukung SW', false, true);
+        return;
+    }
+
+    var swPath = (baseUrl ? baseUrl : '') + '/sw.js';
+    navigator.serviceWorker.register(swPath).then(function (reg) {
+        if (!toggle) return;
+        if (!('PushManager' in window) || !('Notification' in window)) {
+            var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+            var isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+            if (isIos && !isStandalone) {
+                setStatus('Tambahkan ke Layar Utama dulu (iOS)', false, true);
+            } else {
+                setStatus('Push tidak didukung di browser ini', false, true);
+            }
+            return;
+        }
+
+        if (Notification.permission === 'denied') {
+            setStatus('Izin diblokir di pengaturan browser', false, true);
+            return;
+        }
+
+        reg.pushManager.getSubscription().then(function (sub) {
+            if (sub) {
+                setStatus('Aktif di perangkat ini', true, false);
+            } else {
+                setStatus('Nonaktif (opsional)', false, false);
+            }
+        });
+
+        toggle.addEventListener('click', function (e) {
+            e.stopPropagation();
+        });
+
+        toggle.addEventListener('change', function () {
+            var wantEnable = toggle.checked;
+            toggle.disabled = true;
+
+            if (wantEnable) {
+                setStatus('Mengaktifkan...', true, true);
+                Notification.requestPermission().then(function (perm) {
+                    if (perm !== 'granted') {
+                        setStatus(perm === 'denied' ? 'Izin diblokir browser' : 'Izin tidak diberikan', false, perm === 'denied');
+                        return;
+                    }
+                    return fetch(baseUrl + '/modules/notifications/push_api.php?action=vapid_key')
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) {
+                            if (!res.ok || !res.publicKey) throw new Error('VAPID key gagal');
+                            return reg.pushManager.subscribe({
+                                userVisibleOnly: true,
+                                applicationServerKey: urlBase64ToUint8Array(res.publicKey)
+                            });
+                        })
+                        .then(function (sub) {
+                            return fetch(baseUrl + '/modules/notifications/push_api.php', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRF-Token': csrfTok
+                                },
+                                body: JSON.stringify({
+                                    action: 'subscribe',
+                                    subscription: sub.toJSON()
+                                })
+                            });
+                        })
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) {
+                            if (!res.ok) throw new Error('Gagal simpan');
+                            setStatus('Aktif di perangkat ini', true, false);
+                            // Kirim notifikasi tes singkat
+                            fetch(baseUrl + '/modules/notifications/push_api.php', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfTok },
+                                body: JSON.stringify({ action: 'test' })
+                            }).catch(function () {});
+                        });
+                }).catch(function () {
+                    setStatus('Gagal mengaktifkan notifikasi', false, false);
+                });
+            } else {
+                setStatus('Menonaktifkan...', false, true);
+                reg.pushManager.getSubscription().then(function (sub) {
+                    if (!sub) {
+                        setStatus('Nonaktif (opsional)', false, false);
+                        return;
+                    }
+                    var endpoint = sub.endpoint;
+                    return sub.unsubscribe().then(function () {
+                        return fetch(baseUrl + '/modules/notifications/push_api.php', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-Token': csrfTok
+                            },
+                            body: JSON.stringify({
+                                action: 'unsubscribe',
+                                endpoint: endpoint
+                            })
+                        });
+                    }).then(function () {
+                        setStatus('Nonaktif (opsional)', false, false);
+                    });
+                }).catch(function () {
+                    setStatus('Gagal menonaktifkan', true, false);
+                });
+            }
+        });
+    }).catch(function () {
+        setStatus('Gagal memuat Service Worker', false, true);
+    });
+})();

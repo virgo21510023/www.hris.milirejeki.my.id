@@ -6,6 +6,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/WebPush.php';
 require_role('admin_dc');
 
 $pdo = db();
@@ -23,7 +24,12 @@ if (is_post()) {
         } else {
             $pdo->prepare('INSERT INTO announcements (title, content, created_by, is_active) VALUES (?, ?, ?, 1)')
                 ->execute([mb_substr($title, 0, 150), $content, $u['id']]);
-            flash('success', 'Pengumuman berhasil dipublikasikan.');
+            $sent = PushHelper::broadcastAnnouncement('Pengumuman: ' . mb_substr($title, 0, 80), $content, url('modules/dashboard/index.php'));
+            $msg = 'Pengumuman berhasil dipublikasikan.';
+            if ($sent > 0) {
+                $msg .= " Notifikasi terkirim ke {$sent} perangkat.";
+            }
+            flash('success', $msg);
         }
         redirect('modules/announcements/index.php');
     }
