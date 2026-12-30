@@ -466,8 +466,11 @@ document.addEventListener('DOMContentLoaded', function () {
             });
     }
 
-    document.querySelectorAll('.btn-detail').forEach(function (a) {
-        a.addEventListener('click', function (e) { e.preventDefault(); loadDetail(a.dataset.empId); });
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest('.btn-detail');
+        if (!a) return;
+        e.preventDefault();
+        loadDetail(a.dataset.empId);
     });
 
     if (isAdmin) {

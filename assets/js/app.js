@@ -88,4 +88,202 @@
             });
         });
     });
+
+    // 9. Sortir tabel otomatis saat klik header <th> (global)
+    var BULAN_MAP = {
+        jan: 0, januari: 0, feb: 1, februari: 1, mar: 2, maret: 2, apr: 3, april: 3,
+        mei: 4, may: 4, jun: 5, juni: 5, jul: 6, juli: 6, agu: 7, agt: 7, agustus: 7, aug: 7,
+        sep: 8, sept: 8, september: 8, okt: 9, oct: 9, oktober: 9,
+        nov: 10, november: 10, des: 11, dec: 11, desember: 11
+    };
+
+    function parseSortValue(raw) {
+        var s = (raw || '').replace(/\s+/g, ' ').trim();
+        if (s === '' || s === '-' || s === '—' || s.toLowerCase() === 'belum pernah') {
+            return { type: 'empty', val: '' };
+        }
+        // Tanggal ISO: 2026-12-30
+        var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (iso) {
+            return { type: 'num', val: Date.UTC(+iso[1], +iso[2] - 1, +iso[3]) };
+        }
+        // Tanggal Indonesia: "15 Nov 2026" atau "3 Des 2026"
+        var idDate = s.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/);
+        if (idDate && Object.prototype.hasOwnProperty.call(BULAN_MAP, idDate[2].toLowerCase())) {
+            return { type: 'num', val: Date.UTC(+idDate[3], BULAN_MAP[idDate[2].toLowerCase()], +idDate[1]) };
+        }
+        // Masa kerja: "2 th 3 bln" / "8 bln" / "12 hr"
+        if (/^\d+\s*(th|bln|hr)\b/i.test(s)) {
+            var y = (s.match(/(\d+)\s*th/i) || [0, 0])[1];
+            var m = (s.match(/(\d+)\s*bln/i) || [0, 0])[1];
+            var d = (s.match(/(\d+)\s*hr/i) || [0, 0])[1];
+            return { type: 'num', val: (+y * 365) + (+m * 30) + (+d) };
+        }
+        // Rupiah / angka murni: "Rp 1.549.252" / "12 hari" / "30"
+        if (/^(Rp\s*)?\-?\d[\d.,]*(\s*(hari|hr|menit|mnt))?$/i.test(s)) {
+            var numStr = s.replace(/^Rp\s*/i, '').replace(/\s*(hari|hr|menit|mnt)$/i, '');
+            if (/^\-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(numStr)) {
+                numStr = numStr.replace(/\./g, '').replace(',', '.');
+            } else {
+                numStr = numStr.replace(/,/g, '');
+            }
+            var n = parseFloat(numStr);
+            if (!isNaN(n)) return { type: 'num', val: n };
+        }
+        return { type: 'str', val: s.toLowerCase() };
+    }
+
+    window.initSortableTables = function (root) {
+        (root || document).querySelectorAll('table.table-modern, table.table-hover').forEach(function (table) {
+            if (table.dataset.sortInit === '1') return;
+            if (table.classList.contains('schedule-matrix') || table.hasAttribute('data-no-sort')) return;
+            var thead = table.querySelector('thead');
+            var tbody = table.querySelector('tbody');
+            if (!thead || !tbody) return;
+
+            table.dataset.sortInit = '1';
+            var ths = Array.from(thead.querySelectorAll('tr:last-child th'));
+
+            ths.forEach(function (th, colIdx) {
+                var label = th.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
+                if (th.hasAttribute('data-no-sort') || label === '' || label === 'aksi' || label === 'bukti') return;
+
+                th.classList.add('sortable-th');
+                th.setAttribute('aria-sort', 'none');
+                th.title = 'Klik untuk mengurutkan';
+                if (!th.querySelector('.sort-icon')) {
+                    var icon = document.createElement('i');
+                    icon.className = 'bi bi-arrow-down-up sort-icon';
+                    th.appendChild(icon);
+                }
+
+                th.addEventListener('click', function (e) {
+                    if (e.target.closest('a, button, input, select')) return;
+                    var isAsc = !th.classList.contains('sort-asc');
+
+                    ths.forEach(function (other) {
+                        other.classList.remove('sort-asc', 'sort-desc');
+                        other.setAttribute('aria-sort', 'none');
+                        var oi = other.querySelector('.sort-icon');
+                        if (oi) oi.className = 'bi bi-arrow-down-up sort-icon';
+                    });
+
+                    th.classList.toggle('sort-asc', isAsc);
+                    th.classList.toggle('sort-desc', !isAsc);
+                    th.setAttribute('aria-sort', isAsc ? 'ascending' : 'descending');
+                    var ic = th.querySelector('.sort-icon');
+                    if (ic) ic.className = 'bi ' + (isAsc ? 'bi-arrow-up' : 'bi-arrow-down') + ' sort-icon';
+
+                    var rows = Array.from(tbody.querySelectorAll('tr'));
+                    rows.sort(function (ra, rb) {
+                        var ca = ra.children[colIdx];
+                        var cb = rb.children[colIdx];
+                        var va = parseSortValue(ca ? (ca.dataset.sort || ca.textContent) : '');
+                        var vb = parseSortValue(cb ? (cb.dataset.sort || cb.textContent) : '');
+
+                        if (va.type === 'empty' && vb.type === 'empty') return 0;
+                        if (va.type === 'empty') return 1;
+                        if (vb.type === 'empty') return -1;
+
+                        var cmp = 0;
+                        if (va.type === 'num' && vb.type === 'num') {
+                            cmp = va.val - vb.val;
+                        } else {
+                            cmp = String(va.val).localeCompare(String(vb.val), 'id', { numeric: true, sensitivity: 'base' });
+                        }
+                        return isAsc ? cmp : -cmp;
+                    });
+                    rows.forEach(function (r) { tbody.appendChild(r); });
+                });
+            });
+        });
+    };
+    window.initSortableTables(document);
+
+    // 10. Pencarian langsung (Live Search tanpa tekan Enter) untuk semua input[name="q"]
+    document.querySelectorAll('form input[name="q"]').forEach(function (input) {
+        var form = input.form;
+        if (!form || (form.getAttribute('method') || 'get').toLowerCase() !== 'get') return;
+
+        var timer = null;
+        var controller = null;
+
+        function buildUrl() {
+            var fd = new FormData(form);
+            fd.delete('page');
+            var params = new URLSearchParams();
+            fd.forEach(function (v, k) {
+                var val = String(v).trim();
+                if (val !== '') params.append(k, val);
+            });
+            var base = form.getAttribute('action') || window.location.pathname;
+            var qs = params.toString();
+            return qs ? (base + '?' + qs) : base;
+        }
+
+        function runLiveSearch() {
+            var targetUrl = buildUrl();
+            if (controller) controller.abort();
+            controller = window.AbortController ? new AbortController() : null;
+
+            var card = form.closest('.card-soft');
+            var tableArea = card ? (card.querySelector('.table-responsive') || card.querySelector('.empty-state')) : null;
+            if (tableArea) tableArea.classList.add('live-search-loading');
+
+            fetch(targetUrl, {
+                signal: controller ? controller.signal : undefined,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            }).then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.text();
+            }).then(function (html) {
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+
+                // Update semua bagian hasil tabel yang ada di halaman tanpa menyentuh input pencarian
+                var curTables = document.querySelectorAll('main .card-soft .table-responsive, main .card-soft .empty-state');
+                var newTables = doc.querySelectorAll('main .card-soft .table-responsive, main .card-soft .empty-state');
+                if (curTables.length > 0 && newTables.length > 0) {
+                    var curParent = curTables[0].parentNode;
+                    var newParent = newTables[0].parentNode;
+                    // Jika input ada di dalam .card-soft yang sama (employees, branches, attendances)
+                    if (curParent === card) {
+                        Array.from(curParent.children).forEach(function (ch) {
+                            if (ch !== form) ch.remove();
+                        });
+                        Array.from(newParent.children).forEach(function (ch) {
+                            if (!ch.matches || !ch.matches('form.filter-bar')) {
+                                curParent.appendChild(document.importNode(ch, true));
+                            }
+                        });
+                    } else {
+                        // Jika filter card terpisah dari table card (users/index.php)
+                        curParent.innerHTML = newParent.innerHTML;
+                    }
+                }
+
+                // Update jumlah hasil di subjudul halaman (mis. "42 karyawan ditemukan")
+                var curSub = document.querySelector('main p.text-muted.small');
+                var newSub = doc.querySelector('main p.text-muted.small');
+                if (curSub && newSub) curSub.innerHTML = newSub.innerHTML;
+
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', targetUrl);
+                }
+                window.initSortableTables(document);
+            }).catch(function (err) {
+                if (err && err.name === 'AbortError') return;
+                if (tableArea) tableArea.classList.remove('live-search-loading');
+            });
+        }
+
+        input.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(runLiveSearch, 250);
+        });
+        input.addEventListener('search', function () {
+            clearTimeout(timer);
+            runLiveSearch();
+        });
+    });
 })();
+

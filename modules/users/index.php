@@ -641,8 +641,9 @@ document.addEventListener('DOMContentLoaded', function () {
         userModal.show();
     });
 
-    document.querySelectorAll('.btn-edit-user').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.btn-edit-user');
+        if (btn) {
             mTitle.textContent = 'Edit User';
             fId.value     = btn.dataset.id;
             fEmp.value    = btn.dataset.employeeId || '0';
@@ -657,16 +658,15 @@ document.addEventListener('DOMContentLoaded', function () {
             fBranch.value = btn.dataset.branchId || '0';
             syncBranchField();
             userModal.show();
-        });
-    });
-
-    document.querySelectorAll('.btn-reset-pass').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            document.getElementById('rp_id').value = btn.dataset.id;
-            document.getElementById('rp_username').textContent = '@' + (btn.dataset.username || '');
+            return;
+        }
+        var rpBtn = e.target.closest('.btn-reset-pass');
+        if (rpBtn) {
+            document.getElementById('rp_id').value = rpBtn.dataset.id;
+            document.getElementById('rp_username').textContent = '@' + (rpBtn.dataset.username || '');
             document.getElementById('rp_new_password').value = '';
             resetModal.show();
-        });
+        }
     });
 });
 </script>

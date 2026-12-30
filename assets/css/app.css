@@ -264,3 +264,36 @@ a { color: var(--mr-primary); text-decoration: none; }
 .btn-check:checked + .leave-type-card {
     border-color: var(--mr-primary); background: var(--mr-primary-soft); color: var(--mr-primary-dark);
 }
+
+/* ---------- Sortable Table Headers & Live Search ---------- */
+th.sortable-th {
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: background .12s ease, color .12s ease;
+}
+th.sortable-th:hover {
+    background: #eef2f6 !important;
+    color: var(--mr-primary-dark);
+}
+th.sortable-th .sort-icon {
+    display: inline-block;
+    margin-left: .3rem;
+    font-size: .72em;
+    opacity: .4;
+    vertical-align: middle;
+}
+th.sortable-th.sort-asc,
+th.sortable-th.sort-desc {
+    color: var(--mr-primary-dark);
+}
+th.sortable-th.sort-asc .sort-icon,
+th.sortable-th.sort-desc .sort-icon {
+    opacity: 1;
+    color: var(--mr-primary);
+}
+.live-search-loading {
+    opacity: .55;
+    transition: opacity .15s ease;
+}
+
