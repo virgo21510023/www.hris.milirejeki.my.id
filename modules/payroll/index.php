@@ -162,16 +162,22 @@ foreach ($periods as $p) {
 $slips = [];
 $stats = ['total' => 0, 'net' => 0.0, 'sent' => 0, 'pending' => 0, 'failed' => 0];
 if ($activePeriod) {
+    // Hindari p.* (kolom TEXT detail_json) dan ORDER BY lintas-tabel agar MariaDB tidak membuat temp table di /tmp
     $st = $pdo->prepare(
-        'SELECT p.*, e.nik, e.full_name, e.email, b.name AS branch_name
+        'SELECT p.id, p.period_id, p.employee_id, p.net_salary, p.email_status, p.sent_at,
+                e.nik, e.full_name, e.email, b.id AS branch_id, b.name AS branch_name
            FROM payrolls p
            JOIN employees e ON e.id = p.employee_id
       LEFT JOIN branches b ON b.id = e.origin_branch_id
-          WHERE p.period_id = ?
-       ORDER BY b.id, e.full_name'
+          WHERE p.period_id = ?'
     );
     $st->execute([$periodId]);
     $slips = $st->fetchAll();
+    usort($slips, static function (array $a, array $b): int {
+        $ba = (int) ($a['branch_id'] ?? PHP_INT_MAX);
+        $bb = (int) ($b['branch_id'] ?? PHP_INT_MAX);
+        return ($ba <=> $bb) ?: strcasecmp((string) $a['full_name'], (string) $b['full_name']);
+    });
     foreach ($slips as $s) {
         $stats['total']++;
         $stats['net'] += (float) $s['net_salary'];
