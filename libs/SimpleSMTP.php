@@ -59,14 +59,19 @@ final class SimpleSMTP
             if ((int) substr($greet, 0, 3) !== 220) {
                 throw new RuntimeException('SMTP greeting tidak valid: ' . trim($greet));
             }
-            $cmd('EHLO ' . ($_SERVER['SERVER_NAME'] ?? 'localhost'), 250);
+            $ehloHost = $_SERVER['SERVER_NAME'] ?? '';
+            if ($ehloHost === '' || $ehloHost === 'localhost') {
+                $fromParts = explode('@', $from);
+                $ehloHost  = $fromParts[1] ?? (gethostname() ?: 'localhost');
+            }
+            $cmd('EHLO ' . $ehloHost, 250);
 
             if ($secure === 'tls') {
                 $cmd('STARTTLS', 220);
                 if (!stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
                     throw new RuntimeException('Gagal mengaktifkan enkripsi STARTTLS.');
                 }
-                $cmd('EHLO ' . ($_SERVER['SERVER_NAME'] ?? 'localhost'), 250);
+                $cmd('EHLO ' . $ehloHost, 250);
             }
 
             if ($user !== '') {
@@ -79,12 +84,17 @@ final class SimpleSMTP
             $cmd("RCPT TO:<{$toEmail}>", 250);
             $cmd('DATA', 354);
 
-            $boundary = 'MRHRIS_' . bin2hex(random_bytes(8));
-            $encSubj  = '=?UTF-8?B?' . base64_encode($subject) . '?=';
-            $headers  = [
+            $cleanFromName = str_replace(["\r", "\n", '"'], '', $fromN);
+            $cleanToName   = str_replace(["\r", "\n", '"'], '', $toName);
+            $msgDomain     = (explode('@', $from)[1] ?? 'milirejeki.my.id');
+            $boundary      = 'MRHRIS_' . bin2hex(random_bytes(8));
+            $encSubj       = '=?UTF-8?B?' . base64_encode($subject) . '?=';
+            $headers       = [
                 'Date: ' . date('r'),
-                "From: \"{$fromN}\" <{$from}>",
-                "To: \"{$toName}\" <{$toEmail}>",
+                'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $msgDomain . '>',
+                "From: \"{$cleanFromName}\" <{$from}>",
+                "Reply-To: \"{$cleanFromName}\" <{$from}>",
+                "To: \"{$cleanToName}\" <{$toEmail}>",
                 "Subject: {$encSubj}",
                 'MIME-Version: 1.0',
                 "Content-Type: multipart/mixed; boundary=\"{$boundary}\"",

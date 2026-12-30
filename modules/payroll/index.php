@@ -121,6 +121,35 @@ if (is_post()) {
         flash('info', 'Slip dimasukkan kembali ke antrean email.');
         redirect('modules/payroll/index.php?period_id=' . $periodId);
     }
+
+    if ($action === 'test_smtp') {
+        $testEmail = trim((string) input('test_email'));
+        if (!filter_var($testEmail, FILTER_VALIDATE_EMAIL)) {
+            flash('danger', 'Masukkan alamat email tujuan uji coba yang valid.');
+            redirect('modules/payroll/index.php' . ($periodId > 0 ? '?period_id=' . $periodId : ''));
+        }
+        if (MAIL_MODE === 'log') {
+            write_log('email_simulasi', "TEST_SMTP to={$testEmail} by={$u['username']}");
+            flash('warning', "MAIL_MODE saat ini masih 'log' (simulasi). Uji coba dicatat ke logs/email_simulasi.log. Ubah MAIL_MODE menjadi 'smtp' di config/config.php untuk mengirim email sungguhan.");
+            redirect('modules/payroll/index.php' . ($periodId > 0 ? '?period_id=' . $periodId : ''));
+        }
+        try {
+            require_once __DIR__ . '/../../libs/SimpleSMTP.php';
+            $subject = 'Tes Konfigurasi SMTP — ' . APP_COMPANY;
+            $body = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">'
+                . '<div style="background:#0f2942;color:#fff;padding:16px 20px;border-bottom:3px solid #f59e0b"><strong>' . e(APP_COMPANY) . '</strong> — Tes SMTP HRIS</div>'
+                . '<div style="padding:20px;font-size:14px;color:#334155">'
+                . '<p style="margin-top:0">Konfigurasi email SMTP pada portal HRIS <strong>berhasil terhubung dan mengirim email!</strong></p>'
+                . '<p style="font-size:12px;color:#64748b;margin-bottom:0">Waktu kirim: ' . date('d/m/Y H:i:s') . ' &middot; Host: ' . e(SMTP_HOST) . ':' . (int) SMTP_PORT . ' (' . e(SMTP_SECURE) . ')</p>'
+                . '</div></div>';
+            SimpleSMTP::send($testEmail, $u['name'] ?: 'Admin DC', $subject, $body);
+            flash('success', "Email uji coba berhasil dikirim ke {$testEmail}! Cek kotak masuk (atau folder Spam).");
+        } catch (Throwable $ex) {
+            write_log('email_error', "TEST_SMTP_FAIL to={$testEmail} err=" . $ex->getMessage());
+            flash('danger', 'Gagal mengirim email uji coba: ' . $ex->getMessage());
+        }
+        redirect('modules/payroll/index.php' . ($periodId > 0 ? '?period_id=' . $periodId : ''));
+    }
 }
 
 $periods = $pdo->query('SELECT * FROM payroll_periods ORDER BY period_year DESC, period_month DESC')->fetchAll();
@@ -159,6 +188,9 @@ require __DIR__ . '/../../includes/header.php';
         <p class="text-muted small mb-0">Mode Email: <span class="badge-soft badge-soft-info"><?= e(strtoupper(MAIL_MODE)) ?></span></p>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-soft btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#testSmtpModal">
+            <i class="bi bi-envelope-check me-1"></i>Tes Email SMTP
+        </button>
         <a href="<?= e(url('modules/payroll/import.php')) ?>" class="btn btn-primary btn-sm rounded-pill px-3"><i class="bi bi-upload me-1"></i>Import Excel Keuangan</a>
     </div>
 </div>
@@ -290,4 +322,31 @@ require __DIR__ . '/../../includes/header.php';
         </div>
     </div>
 <?php endif; ?>
+
+<!-- Modal Tes Kirim Email SMTP -->
+<div class="modal fade" id="testSmtpModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <form method="post" class="modal-content border-0 rounded-4 needs-validation" novalidate data-once>
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="test_smtp">
+            <input type="hidden" name="period_id" value="<?= (int) $periodId ?>">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Tes Email SMTP</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-2">
+                    Mode aktif: <strong><?= e(strtoupper(MAIL_MODE)) ?></strong><br>
+                    Host: <code><?= e(SMTP_HOST) ?>:<?= (int) SMTP_PORT ?></code> (<?= e(SMTP_SECURE) ?>)
+                </p>
+                <label class="form-label required" for="test_email">Email Tujuan Uji Coba</label>
+                <input type="email" name="test_email" id="test_email" class="form-control" required placeholder="emailanda@gmail.com">
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary rounded-pill px-4"><i class="bi bi-send me-1"></i>Kirim Tes</button>
+            </div>
+        </form>
+    </div>
+</div>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>
