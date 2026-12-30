@@ -38,6 +38,39 @@ $activeMenu = $activeMenu ?? '';
     </div>
 </div>
 
+<div class="modal fade" id="pwaOnboardModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-0 pb-0">
+                <span class="badge-soft badge-soft-primary"><i class="bi bi-stars me-1"></i>Info Aplikasi</span>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body text-center px-4 pt-2 pb-3">
+                <div class="mx-auto mb-3 d-inline-flex align-items-center justify-content-center rounded-4 bg-blue" style="width:52px;height:52px;font-size:1.5rem">
+                    <i class="bi bi-bell-fill"></i>
+                </div>
+                <h6 class="fw-bold mb-1">Aktifkan Notifikasi &amp; Aplikasi</h6>
+                <p class="text-muted small mb-3">Dapatkan info pengumuman terbaru langsung di perangkat Anda, dan pasang HRIS ke layar utama agar lebih cepat diakses.</p>
+                <div id="onboardIosHint" class="d-none small text-muted bg-light rounded-3 p-2 mb-3 text-start">
+                    <i class="bi bi-phone me-1"></i><strong>Pengguna iPhone/iPad:</strong> ketuk ikon <strong>Bagikan (Share)</strong> lalu pilih <strong>Tambahkan ke Layar Utama</strong> agar notifikasi dapat aktif.
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-primary rounded-pill" id="btnOnboardEnablePush">
+                        <i class="bi bi-bell me-1"></i>Aktifkan Notifikasi
+                    </button>
+                    <button type="button" class="btn btn-soft rounded-pill d-none" id="btnOnboardInstallPwa">
+                        <i class="bi bi-phone-flip me-1"></i>Install ke Layar Utama
+                    </button>
+                    <div class="d-flex gap-2 mt-1">
+                        <button type="button" class="btn btn-light btn-sm flex-fill rounded-pill" id="btnOnboardLater">Ingatkan Nanti</button>
+                        <button type="button" class="btn btn-light btn-sm flex-fill rounded-pill text-muted" id="btnOnboardNever">Jangan Tampilkan</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="toast-container position-fixed top-0 end-0 p-3">
     <div id="appToast" class="toast align-items-center border-0 rounded-4 shadow-sm" role="status">
         <div class="d-flex">

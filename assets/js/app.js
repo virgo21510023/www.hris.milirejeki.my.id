@@ -530,3 +530,99 @@
         setStatus('Gagal memuat Service Worker', false, true);
     });
 })();
+
+/* ---------- Soft-Prompt Onboarding PWA & Notifikasi ---------- */
+(function () {
+    var KEY = 'hris_onboard_prompt';
+    var modalEl = document.getElementById('pwaOnboardModal');
+    if (!modalEl || typeof bootstrap === 'undefined') return;
+
+    function shouldShow() {
+        try {
+            var raw = localStorage.getItem(KEY);
+            if (!raw) return true;
+            var data = JSON.parse(raw);
+            if (data.never) return false;
+            if (data.until && Date.now() < data.until) return false;
+            return true;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    function saveState(obj) {
+        try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch (e) {}
+    }
+
+    var btnEnable  = document.getElementById('btnOnboardEnablePush');
+    var btnInstall = document.getElementById('btnOnboardInstallPwa');
+    var btnLater   = document.getElementById('btnOnboardLater');
+    var btnNever   = document.getElementById('btnOnboardNever');
+    var iosHint    = document.getElementById('onboardIosHint');
+    var modal      = null;
+
+    var deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+        deferredPrompt = e;
+        if (btnInstall) btnInstall.classList.remove('d-none');
+    });
+    window.addEventListener('appinstalled', function () {
+        deferredPrompt = null;
+        if (btnInstall) btnInstall.classList.add('d-none');
+    });
+
+    if (btnInstall) {
+        btnInstall.addEventListener('click', function () {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            deferredPrompt.userChoice.finally(function () {
+                deferredPrompt = null;
+                btnInstall.classList.add('d-none');
+            });
+        });
+    }
+
+    if (btnEnable) {
+        btnEnable.addEventListener('click', function () {
+            var toggle = document.getElementById('pushNotifToggle');
+            if (toggle && !toggle.disabled && !toggle.checked) {
+                toggle.checked = true;
+                toggle.dispatchEvent(new Event('change'));
+            }
+            saveState({ never: true });
+            if (modal) modal.hide();
+        });
+    }
+
+    if (btnLater) {
+        btnLater.addEventListener('click', function () {
+            saveState({ until: Date.now() + 3 * 24 * 60 * 60 * 1000 }); // 3 hari
+            if (modal) modal.hide();
+        });
+    }
+
+    if (btnNever) {
+        btnNever.addEventListener('click', function () {
+            saveState({ never: true });
+            if (modal) modal.hide();
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        if (!shouldShow()) return;
+        var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        var isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+        if (isIos && !isStandalone && iosHint) {
+            iosHint.classList.remove('d-none');
+        }
+        // Jangan tampilkan jika notifikasi sudah aktif atau diblokir permanen
+        if ('Notification' in window && (Notification.permission === 'granted' || Notification.permission === 'denied')) {
+            if (!deferredPrompt) return;
+            if (btnEnable) btnEnable.classList.add('d-none');
+        }
+        setTimeout(function () {
+            modal = new bootstrap.Modal(modalEl);
+            modal.show();
+        }, 1200);
+    });
+})();
