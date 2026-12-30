@@ -199,6 +199,7 @@ require __DIR__ . '/../../includes/header.php';
                     <th class="d-none d-md-table-cell">Cabang Asal</th>
                     <th class="d-none d-lg-table-cell">Kontak</th>
                     <th class="d-none d-md-table-cell">Tgl Bergabung</th>
+                    <th class="d-none d-md-table-cell">Masa Kerja</th>
                     <th>Status</th>
                     <th class="d-none d-lg-table-cell">Kontrak</th>
                     <?php if ($isAdmin): ?><th class="text-end">Aksi</th><?php endif; ?>
@@ -234,13 +235,15 @@ require __DIR__ . '/../../includes/header.php';
                         <td class="d-none d-md-table-cell"><?= e($r['branch_name'] ?? '-') ?></td>
                         <td class="d-none d-lg-table-cell small">
                             <?php if ($r['phone']): ?><div><i class="bi bi-telephone text-muted me-1"></i><?= e($r['phone']) ?></div><?php endif; ?>
-                            <?php if ($r['email']): ?><div class="text-muted text-truncate" style="max-width:200px"><i class="bi bi-envelope me-1"></i><?= e($r['email']) ?></div><?php endif; ?>
+                            <?php if ($r['email']): ?><div class="text-muted text-truncate" style="max-width:220px"><i class="bi bi-envelope me-1"></i><?= e($r['email']) ?></div><?php endif; ?>
                             <?php if (!$r['phone'] && !$r['email']): ?><span class="text-muted">-</span><?php endif; ?>
                         </td>
-                        <td class="d-none d-md-table-cell small text-nowrap">
+                        <td class="d-none d-md-table-cell small text-nowrap" data-sort="<?= e($r['join_date'] ?? '') ?>">
+                            <?= $r['join_date'] ? e(tgl_id($r['join_date'], true)) : '<span class="text-muted">-</span>' ?>
+                        </td>
+                        <td class="d-none d-md-table-cell small text-nowrap" data-sort="<?= $r['join_date'] ? e((string) ($r['tenure_months'] ?? 0)) : '' ?>">
                             <?php if ($r['join_date']): ?>
-                                <div class="fw-medium"><?= e(tgl_id($r['join_date'], true)) ?></div>
-                                <span class="badge-soft <?= $isOneYearUp ? 'badge-soft-success' : 'badge-soft-secondary' ?> mt-1"><?= e($tenureText) ?></span>
+                                <span class="badge-soft <?= $isOneYearUp ? 'badge-soft-success' : 'badge-soft-secondary' ?>"><?= e($tenureText) ?></span>
                             <?php else: ?>
                                 <span class="text-muted">-</span>
                             <?php endif; ?>
