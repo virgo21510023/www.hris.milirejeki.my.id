@@ -502,6 +502,7 @@ th.sortable-th.sort-desc .sort-icon {
 [data-bs-theme="dark"] .badge-soft-danger  { background: rgba(248, 113, 113, .16); color: #fca5a5; }
 [data-bs-theme="dark"] .badge-soft-info    { background: rgba(56, 189, 248, .16); color: #7dd3fc; }
 [data-bs-theme="dark"] .badge-soft-secondary { background: rgba(148, 163, 184, .18); color: #cbd5e1; }
+[data-bs-theme="dark"] .badge-soft-light     { background: rgba(148, 163, 184, .16); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, .22); }
 
 [data-bs-theme="dark"] .bg-blue   { background: rgba(96, 165, 250, .18); color: #93c5fd; }
 [data-bs-theme="dark"] .bg-green  { background: rgba(52, 211, 153, .16); color: #6ee7b7; }
@@ -533,7 +534,11 @@ th.sortable-th.sort-desc .sort-icon {
     background: #141b25;
 }
 [data-bs-theme="dark"] .schedule-matrix .col-today {
-    background: rgba(96, 165, 250, .1);
+    background: rgba(96, 165, 250, .12) !important;
+}
+[data-bs-theme="dark"] .schedule-matrix thead th.col-today {
+    background: rgba(96, 165, 250, .18) !important;
+    color: #93c5fd;
 }
 [data-bs-theme="dark"] .schedule-cell:hover {
     background: rgba(96, 165, 250, .14);
