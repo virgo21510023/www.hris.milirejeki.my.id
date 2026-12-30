@@ -12,6 +12,7 @@ $activeMenu = 'employees';
 $q      = (string) input('q');
 $branch = (int) input('branch', 0);
 $status = (string) input('status');
+$tenure = (string) input('tenure');
 $page   = max(1, (int) input('page', 1));
 $perPage = 20;
 
@@ -21,6 +22,36 @@ if (!$isAdmin) {
     if ($branch <= 0) {
         abort(403, 'Akun Supervisor Anda belum terhubung ke cabang. Hubungi Admin DC.');
     }
+}
+
+$tenureOptions = [
+    'lt1'  => '< 1 Tahun',
+    'gte1' => '≥ 1 Tahun',
+    'gte2' => '≥ 2 Tahun',
+    'gte3' => '≥ 3 Tahun',
+];
+
+function format_tenure(?string $joinDate, ?string $endDate = null): string
+{
+    if (!$joinDate || !valid_date($joinDate)) {
+        return '-';
+    }
+    $start = new DateTimeImmutable($joinDate);
+    $end   = ($endDate && valid_date($endDate)) ? new DateTimeImmutable($endDate) : new DateTimeImmutable('today');
+    if ($start > $end) {
+        return 'Baru';
+    }
+    $diff = $start->diff($end);
+    if ($diff->y > 0 && $diff->m > 0) {
+        return $diff->y . ' th ' . $diff->m . ' bln';
+    }
+    if ($diff->y > 0) {
+        return $diff->y . ' th';
+    }
+    if ($diff->m > 0) {
+        return $diff->m . ' bln';
+    }
+    return $diff->d . ' hr';
 }
 
 $where  = [];
@@ -40,7 +71,20 @@ if (in_array($status, $validStatus, true)) {
     $where[] = 'e.employment_status = :status';
     $params[':status'] = $status;
 }
+if ($tenure === 'lt1') {
+    $where[] = 'e.join_date IS NOT NULL AND TIMESTAMPDIFF(MONTH, e.join_date, CURDATE()) < 12';
+} elseif ($tenure === 'gte1') {
+    $where[] = 'e.join_date IS NOT NULL AND TIMESTAMPDIFF(MONTH, e.join_date, CURDATE()) >= 12';
+} elseif ($tenure === 'gte2') {
+    $where[] = 'e.join_date IS NOT NULL AND TIMESTAMPDIFF(MONTH, e.join_date, CURDATE()) >= 24';
+} elseif ($tenure === 'gte3') {
+    $where[] = 'e.join_date IS NOT NULL AND TIMESTAMPDIFF(MONTH, e.join_date, CURDATE()) >= 36';
+}
 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+
+$orderBy = $tenure !== ''
+    ? "FIELD(e.employment_status, 'aktif', 'magang', 'resign'), e.join_date ASC, e.full_name"
+    : "FIELD(e.employment_status, 'aktif', 'magang', 'resign'), e.full_name";
 
 $cnt = db()->prepare("SELECT COUNT(*) FROM employees e $whereSql");
 $cnt->execute($params);
@@ -49,17 +93,18 @@ $pg = paginate((int) $cnt->fetchColumn(), $perPage, $page);
 $stmt = db()->prepare(
     "SELECT e.*, b.name AS branch_name, b.code AS branch_code,
             DATEDIFF(e.contract_end_date, CURDATE()) AS days_left,
+            TIMESTAMPDIFF(MONTH, e.join_date, CURDATE()) AS tenure_months,
             (SELECT w.level FROM warnings w WHERE w.employee_id = e.id AND w.end_date >= CURDATE() ORDER BY w.level DESC LIMIT 1) AS active_sp
        FROM employees e
   LEFT JOIN branches b ON b.id = e.origin_branch_id
        $whereSql
-   ORDER BY FIELD(e.employment_status, 'aktif', 'magang', 'resign'), e.full_name
+   ORDER BY $orderBy
       LIMIT {$perPage} OFFSET {$pg['offset']}"
 );
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
-// Ringkasan per status (mengikuti filter cabang & pencarian)
+// Ringkasan per status (mengikuti filter cabang, pencarian & masa kerja)
 $sumWhere = array_filter($where, static fn($w) => !str_contains($w, ':status'));
 $sumParams = $params;
 unset($sumParams[':status']);
@@ -84,7 +129,12 @@ require __DIR__ . '/../../includes/header.php';
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
     <div>
         <h2 class="h5 fw-bold mb-0"><?= $isAdmin ? 'Daftar Karyawan' : 'Karyawan ' . e($branchName) ?></h2>
-        <p class="text-muted small mb-0"><?= number_format($pg['total'], 0, ',', '.') ?> karyawan ditemukan</p>
+        <p class="text-muted small mb-0">
+            <?= number_format($pg['total'], 0, ',', '.') ?> karyawan ditemukan
+            <?php if (isset($tenureOptions[$tenure])): ?>
+                &middot; Masa kerja <strong><?= e($tenureOptions[$tenure]) ?></strong>
+            <?php endif; ?>
+        </p>
     </div>
     <?php if ($isAdmin): ?>
         <a href="<?= e(url('modules/employees/form.php')) ?>" class="btn btn-primary rounded-pill px-3"><i class="bi bi-person-plus me-1"></i>Tambah Karyawan</a>
@@ -123,8 +173,14 @@ require __DIR__ . '/../../includes/header.php';
                 <option value="<?= $s ?>" <?= $status === $s ? 'selected' : '' ?>><?= ucfirst($s) ?></option>
             <?php endforeach; ?>
         </select>
+        <select name="tenure" class="form-select w-auto rounded-pill" data-autosubmit aria-label="Masa kerja">
+            <option value="">Semua masa kerja</option>
+            <?php foreach ($tenureOptions as $tk => $tl): ?>
+                <option value="<?= $tk ?>" <?= $tenure === $tk ? 'selected' : '' ?>><?= e($tl) ?></option>
+            <?php endforeach; ?>
+        </select>
         <button class="btn btn-soft rounded-pill px-3" type="submit">Cari</button>
-        <?php if ($q !== '' || $status !== '' || ($isAdmin && $branch > 0)): ?>
+        <?php if ($q !== '' || $status !== '' || $tenure !== '' || ($isAdmin && $branch > 0)): ?>
             <a href="<?= e(url('modules/employees/index.php')) ?>" class="btn btn-light rounded-pill px-3">Reset</a>
         <?php endif; ?>
     </form>
@@ -142,14 +198,17 @@ require __DIR__ . '/../../includes/header.php';
                     <th>Karyawan</th>
                     <th class="d-none d-md-table-cell">Cabang Asal</th>
                     <th class="d-none d-lg-table-cell">Kontak</th>
-                    <th class="d-none d-xl-table-cell">Bergabung</th>
+                    <th class="d-none d-md-table-cell">Tgl Bergabung</th>
                     <th>Status</th>
-                    <th class="d-none d-md-table-cell">Kontrak</th>
+                    <th class="d-none d-lg-table-cell">Kontrak</th>
                     <?php if ($isAdmin): ?><th class="text-end">Aksi</th><?php endif; ?>
                 </tr>
                 </thead>
                 <tbody>
-                <?php foreach ($rows as $r): ?>
+                <?php foreach ($rows as $r):
+                    $tenureText  = format_tenure($r['join_date'] ?? null, ($r['employment_status'] === 'resign' ? ($r['resign_date'] ?? null) : null));
+                    $isOneYearUp = isset($r['tenure_months']) && (int) $r['tenure_months'] >= 12;
+                    ?>
                     <tr>
                         <td>
                             <div class="d-flex align-items-center gap-2">
@@ -163,6 +222,12 @@ require __DIR__ . '/../../includes/header.php';
                                         <?= e($r['nik']) ?><?= $r['position'] ? ' &middot; ' . e($r['position']) : '' ?>
                                         <span class="d-md-none"> &middot; <?= e($r['branch_name'] ?? '-') ?></span>
                                     </div>
+                                    <?php if ($r['join_date']): ?>
+                                        <div class="d-md-none small text-muted mt-1">
+                                            Masuk: <?= e(tgl_id($r['join_date'], true)) ?>
+                                            <span class="badge-soft <?= $isOneYearUp ? 'badge-soft-success' : 'badge-soft-secondary' ?> ms-1"><?= e($tenureText) ?></span>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </td>
@@ -172,9 +237,16 @@ require __DIR__ . '/../../includes/header.php';
                             <?php if ($r['email']): ?><div class="text-muted text-truncate" style="max-width:200px"><i class="bi bi-envelope me-1"></i><?= e($r['email']) ?></div><?php endif; ?>
                             <?php if (!$r['phone'] && !$r['email']): ?><span class="text-muted">-</span><?php endif; ?>
                         </td>
-                        <td class="d-none d-xl-table-cell small"><?= e(tgl_id($r['join_date'], true)) ?></td>
+                        <td class="d-none d-md-table-cell small text-nowrap">
+                            <?php if ($r['join_date']): ?>
+                                <div class="fw-medium"><?= e(tgl_id($r['join_date'], true)) ?></div>
+                                <span class="badge-soft <?= $isOneYearUp ? 'badge-soft-success' : 'badge-soft-secondary' ?> mt-1"><?= e($tenureText) ?></span>
+                            <?php else: ?>
+                                <span class="text-muted">-</span>
+                            <?php endif; ?>
+                        </td>
                         <td><?= status_badge($r['employment_status']) ?></td>
-                        <td class="d-none d-md-table-cell small">
+                        <td class="d-none d-lg-table-cell small">
                             <?php if ($r['contract_end_date']):
                                 $d = (int) $r['days_left'];
                                 $cls = $d < 0 ? 'secondary' : ($d <= 30 ? 'danger' : 'light'); ?>
