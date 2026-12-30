@@ -117,6 +117,7 @@ function render_menu(array $menus, string $active): void
     <meta name="theme-color" content="#ffffff">
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($pageTitle) ?> &middot; <?= e(APP_NAME) ?></title>
+    <?= theme_boot_script() ?>
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
@@ -169,8 +170,23 @@ function render_menu(array $menus, string $active): void
                     <span class="d-block text-muted" style="font-size:.72rem"><?= e(role_label($role)) ?></span>
                 </span>
             </button>
-            <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-4 p-2">
+            <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-4 p-2" style="min-width: 240px;">
                 <li><span class="dropdown-item-text small text-muted">Masuk sebagai <strong>@<?= e($u['username'] ?? '') ?></strong></span></li>
+                <li><hr class="dropdown-divider"></li>
+                <li class="px-2 py-1">
+                    <div class="small text-muted fw-semibold mb-1" style="font-size:.72rem;letter-spacing:.02em">TAMPILAN</div>
+                    <div class="theme-switcher" role="group" aria-label="Pilih tema tampilan">
+                        <button type="button" class="theme-opt" data-theme-set="system" title="Ikuti pengaturan perangkat">
+                            <i class="bi bi-circle-half"></i><span>Sistem</span>
+                        </button>
+                        <button type="button" class="theme-opt" data-theme-set="light" title="Mode Terang">
+                            <i class="bi bi-sun"></i><span>Terang</span>
+                        </button>
+                        <button type="button" class="theme-opt" data-theme-set="dark" title="Mode Gelap">
+                            <i class="bi bi-moon-stars"></i><span>Gelap</span>
+                        </button>
+                    </div>
+                </li>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item rounded-3" href="<?= e(url('modules/auth/account.php')) ?>"><i class="bi bi-person-gear me-2"></i>Ubah Username &amp; Password</a></li>
                 <li><a class="dropdown-item rounded-3 text-danger" href="<?= e(url('modules/auth/logout.php')) ?>"><i class="bi bi-box-arrow-right me-2"></i>Keluar</a></li>

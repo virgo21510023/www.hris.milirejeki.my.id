@@ -147,7 +147,8 @@ function abort(int $code, string $message): never
     if (is_logged_in()) {
         require __DIR__ . '/header.php';
     } else {
-        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $code . '</title>'
+        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><title>' . $code . '</title>'
+            . theme_boot_script()
             . '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><link href="' . e(asset('css/app.css')) . '" rel="stylesheet"></head><body><main class="container py-5">';
     }
     echo '<div class="empty-state py-5"><div class="empty-icon"><i class="bi bi-shield-lock"></i></div>'

@@ -235,3 +235,11 @@ function render_pagination(array $p): string
     $html .= '<li class="page-item' . ($p['page'] >= $p['pages'] ? ' disabled' : '') . '"><a class="page-link" href="' . e(query_with(['page' => $next])) . '">&rsaquo;</a></li>';
     return $html . '</ul></nav>';
 }
+
+/**
+ * Inline script anti-FOUC untuk menerapkan tema (system/light/dark) sebelum CSS dimuat.
+ */
+function theme_boot_script(): string
+{
+    return "<script>(function(){try{var k='hris_theme',p=localStorage.getItem(k)||'system';if(p!=='light'&&p!=='dark'&&p!=='system')p='system';var d=p==='dark'||(p==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);var t=d?'dark':'light';var r=document.documentElement;r.setAttribute('data-bs-theme',t);r.setAttribute('data-theme-pref',p);var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',d?'#0f141b':'#ffffff');}catch(e){}})();</script>";
+}

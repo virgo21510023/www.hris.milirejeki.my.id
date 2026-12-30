@@ -287,3 +287,72 @@
     });
 })();
 
+
+/* ---------- Pengaturan Tema (Ikuti Sistem / Terang / Gelap) ---------- */
+(function () {
+    var THEME_KEY = 'hris_theme';
+    var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    function normalizePref(val) {
+        return (val === 'light' || val === 'dark' || val === 'system') ? val : 'system';
+    }
+
+    function getPref() {
+        try {
+            return normalizePref(localStorage.getItem(THEME_KEY) || 'system');
+        } catch (e) {
+            return 'system';
+        }
+    }
+
+    function resolveTheme(pref) {
+        if (pref === 'dark') return 'dark';
+        if (pref === 'light') return 'light';
+        return (mq && mq.matches) ? 'dark' : 'light';
+    }
+
+    function applyTheme(pref) {
+        pref = normalizePref(pref);
+        var resolved = resolveTheme(pref);
+        var root = document.documentElement;
+        root.setAttribute('data-bs-theme', resolved);
+        root.setAttribute('data-theme-pref', pref);
+
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+            meta.setAttribute('content', resolved === 'dark' ? '#0f141b' : '#ffffff');
+        }
+
+        document.querySelectorAll('[data-theme-set]').forEach(function (btn) {
+            var active = btn.getAttribute('data-theme-set') === pref;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-theme-set]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var pref = normalizePref(btn.getAttribute('data-theme-set'));
+        try {
+            localStorage.setItem(THEME_KEY, pref);
+        } catch (err) {}
+        applyTheme(pref);
+    });
+
+    if (mq) {
+        var onChange = function () {
+            if (getPref() === 'system') applyTheme('system');
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { applyTheme(getPref()); });
+    } else {
+        applyTheme(getPref());
+    }
+})();
