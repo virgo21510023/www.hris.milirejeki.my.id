@@ -424,10 +424,15 @@ th.sortable-th.sort-desc .sort-icon {
 [data-bs-theme="dark"] .card-soft,
 [data-bs-theme="dark"] .stat-card,
 [data-bs-theme="dark"] .modal-content,
-[data-bs-theme="dark"] .leave-type-card {
+[data-bs-theme="dark"] .leave-type-card,
+[data-bs-theme="dark"] .menu-tile {
     background: var(--mr-surface);
     border-color: var(--mr-border);
     color: var(--mr-text);
+}
+[data-bs-theme="dark"] .menu-tile:hover {
+    background: #222c3c;
+    color: #fff;
 }
 
 [data-bs-theme="dark"] .list-soft .list-group-item {
