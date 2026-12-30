@@ -165,7 +165,7 @@ if ($activePeriod) {
     // Hindari p.* (kolom TEXT detail_json) dan ORDER BY lintas-tabel agar MariaDB tidak membuat temp table di /tmp
     $st = $pdo->prepare(
         'SELECT p.id, p.period_id, p.employee_id, p.net_salary, p.email_status, p.sent_at,
-                e.nik, e.full_name, e.email, b.id AS branch_id, b.name AS branch_name
+                e.nik, e.full_name, e.email, e.phone, b.id AS branch_id, b.name AS branch_name
            FROM payrolls p
            JOIN employees e ON e.id = p.employee_id
       LEFT JOIN branches b ON b.id = e.origin_branch_id
@@ -308,6 +308,33 @@ require __DIR__ . '/../../includes/header.php';
                         </td>
                         <td class="text-end text-nowrap">
                             <a href="<?= e(url('modules/payroll/pdf.php?id=' . $s['id'])) ?>" target="_blank" class="btn btn-soft btn-sm rounded-pill px-2"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+                            <?php if (empty($s['email'])):
+                                $waDigits = preg_replace('/\D+/', '', (string) ($s['phone'] ?? ''));
+                                if (str_starts_with($waDigits, '0')) {
+                                    $waDigits = '62' . substr($waDigits, 1);
+                                } elseif ($waDigits !== '' && str_starts_with($waDigits, '8')) {
+                                    $waDigits = '62' . $waDigits;
+                                }
+                                $pLabel = $activePeriod ? (BULAN_ID[(int) $activePeriod['period_month']] . ' ' . $activePeriod['period_year']) : '';
+                                $slipUrl = (BASE_URL !== '' ? BASE_URL : 'https://www.hris.milirejeki.my.id') . '/modules/payroll/pdf.php?id=' . (int) $s['id'];
+                                $waText = "Halo *{$s['full_name']}*,\n\n"
+                                    . "Slip Gaji Anda periode *{$pLabel}* dari *" . APP_COMPANY . "* sudah tersedia.\n\n"
+                                    . "*Total Diterima (THP):* " . rupiah($s['net_salary']) . "\n\n"
+                                    . "Silakan lihat & unduh slip gaji PDF Anda melalui portal HRIS:\n"
+                                    . "{$slipUrl}\n\n"
+                                    . "Tips Akses Portal HRIS:\n"
+                                    . "• Username: *{$s['nik']}*\n"
+                                    . "• Password awal: tanggal lahir format *DDMMYYYY* (jika belum diubah)\n"
+                                    . "• Di portal HRIS Anda juga bisa melihat *Jadwal Kerja*, *Arsip Slip Gaji Bulan Sebelumnya*, dan *Pengajuan Izin*.\n\n"
+                                    . "_Dokumen ini bersifat rahasia. Demi keamanan, Anda tetap diminta login saat membuka link._";
+                                $waHref = 'https://wa.me/' . $waDigits . '?text=' . rawurlencode($waText);
+                                ?>
+                                <a href="<?= e($waHref) ?>" target="_blank" rel="noopener"
+                                   class="btn btn-success btn-sm rounded-pill px-2 ms-1"
+                                   title="<?= $waDigits !== '' ? 'Kirim via WhatsApp ke ' . e($s['phone']) : 'Kirim via WhatsApp (pilih kontak manual — no. HP belum diisi)' ?>">
+                                    <i class="bi bi-whatsapp me-1"></i>WA
+                                </a>
+                            <?php endif; ?>
                             <?php if ($s['email_status'] === 'failed' && !empty($s['email'])): ?>
                                 <form method="post" class="d-inline">
                                     <?= csrf_field() ?>
