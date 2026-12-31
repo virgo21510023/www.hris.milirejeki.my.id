@@ -67,17 +67,99 @@ function can_access_dev(): bool
     return DEV_MODE === true && has_role('admin_dc');
 }
 
+/* ---------- Multi-cabang (SPV memegang beberapa outlet) ---------- */
+
+function ensure_user_branches_schema(): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    db()->exec(
+        'CREATE TABLE IF NOT EXISTS user_branches (
+            user_id INT NOT NULL,
+            branch_id INT NOT NULL,
+            PRIMARY KEY (user_id, branch_id),
+            KEY idx_ub_branch (branch_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
+
+/**
+ * Ambil daftar branch_id yang dipegang user.
+ * Untuk SPV: membaca dari tabel pivot user_branches (fallback ke users.branch_id jika kosong).
+ * Untuk admin_cabang: hanya [branch_id].
+ */
+function load_user_branch_ids(int $userId, string $role, ?int $fallbackBranchId): array
+{
+    if ($role === 'admin_dc') {
+        return [];
+    }
+    if ($role === 'spv') {
+        ensure_user_branches_schema();
+        $st = db()->prepare('SELECT branch_id FROM user_branches WHERE user_id = ? ORDER BY branch_id ASC');
+        $st->execute([$userId]);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)), static fn($v) => $v > 0)));
+        if ($ids) {
+            return $ids;
+        }
+    }
+    return ($fallbackBranchId !== null && $fallbackBranchId > 0) ? [(int) $fallbackBranchId] : [];
+}
+
+function user_branch_ids(?array $u = null): array
+{
+    $u = $u ?? current_user();
+    if (!$u) {
+        return [];
+    }
+    if (isset($u['branch_ids']) && is_array($u['branch_ids'])) {
+        return array_values(array_unique(array_filter(array_map('intval', $u['branch_ids']), static fn($v) => $v > 0)));
+    }
+    return load_user_branch_ids((int) ($u['id'] ?? 0), (string) ($u['role'] ?? ''), isset($u['branch_id']) ? (int) $u['branch_id'] : null);
+}
+
+function user_can_access_branch(int $branchId, ?array $u = null): bool
+{
+    $u = $u ?? current_user();
+    if (!$u) {
+        return false;
+    }
+    if (($u['role'] ?? '') === 'admin_dc') {
+        return true;
+    }
+    return in_array($branchId, user_branch_ids($u), true);
+}
+
+function save_user_branches(int $userId, array $branchIds): void
+{
+    ensure_user_branches_schema();
+    $clean = array_values(array_unique(array_filter(array_map('intval', $branchIds), static fn($v) => $v > 0)));
+    $pdo = db();
+    $pdo->prepare('DELETE FROM user_branches WHERE user_id = ?')->execute([$userId]);
+    if ($clean) {
+        $ins = $pdo->prepare('INSERT IGNORE INTO user_branches (user_id, branch_id) VALUES (?, ?)');
+        foreach ($clean as $bid) {
+            $ins->execute([$userId, $bid]);
+        }
+    }
+}
+
 /** Login: regenerasi session ID untuk mencegah session fixation. */
 function login_user(array $user): void
 {
     session_regenerate_id(true);
     $name = $user['full_name'] ?? null;
+    $branchId = $user['branch_id'] !== null ? (int) $user['branch_id'] : null;
+    $branchIds = load_user_branch_ids((int) $user['id'], (string) $user['role'], $branchId);
     $_SESSION['user'] = [
         'id'          => (int) $user['id'],
         'username'    => $user['username'],
         'role'        => $user['role'],
         'employee_id' => $user['employee_id'] !== null ? (int) $user['employee_id'] : null,
-        'branch_id'   => $user['branch_id'] !== null ? (int) $user['branch_id'] : null,
+        'branch_id'   => $branchId ?? ($branchIds[0] ?? null),
+        'branch_ids'  => $branchIds,
         'name'        => $name ?: $user['username'],
     ];
     $_SESSION['_last_activity'] = time();
@@ -125,8 +207,11 @@ function require_login(): void
         flash('danger', 'Akun Anda tidak aktif. Hubungi Admin DC.');
         redirect('modules/auth/login.php');
     }
+    $branchId = $row['branch_id'] !== null ? (int) $row['branch_id'] : null;
+    $branchIds = load_user_branch_ids((int) $_SESSION['user']['id'], (string) $row['role'], $branchId);
     $_SESSION['user']['role']        = $row['role'];
-    $_SESSION['user']['branch_id']   = $row['branch_id'] !== null ? (int) $row['branch_id'] : null;
+    $_SESSION['user']['branch_id']   = $branchId ?? ($branchIds[0] ?? null);
+    $_SESSION['user']['branch_ids']  = $branchIds;
     $_SESSION['user']['employee_id'] = $row['employee_id'] !== null ? (int) $row['employee_id'] : null;
 }
 

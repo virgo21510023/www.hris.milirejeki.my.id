@@ -56,8 +56,8 @@ if ($action === 'cancel') {
 if (!in_array($role, ['admin_dc', 'spv'], true)) {
     abort(403, 'Anda tidak memiliki akses untuk memproses pengajuan.');
 }
-if ($role === 'spv' && (int) $leave['origin_branch_id'] !== (int) $u['branch_id']) {
-    abort(403, 'Anda hanya dapat memproses pengajuan karyawan cabang Anda.');
+if ($role === 'spv' && !user_can_access_branch((int) $leave['origin_branch_id'], $u)) {
+    abort(403, 'Anda hanya dapat memproses pengajuan karyawan di area cabang Anda.');
 }
 if (!in_array($action, ['approve', 'reject'], true)) {
     flash('warning', 'Aksi tidak dikenal.');

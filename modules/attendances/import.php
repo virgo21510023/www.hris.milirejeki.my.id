@@ -4,21 +4,39 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/AttendanceImportHelper.php';
 
-require_role('admin_dc', 'spv');
+require_role('admin_dc', 'spv', 'admin_cabang');
 
 $pdo = db();
+$u   = current_user();
+$isAdmin = $u['role'] === 'admin_dc';
+$allowedBranchIds = user_branch_ids($u);
+if (!$isAdmin && empty($allowedBranchIds)) {
+    abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
+}
 $pageTitle = 'Import Mesin Absen';
 $activeMenu = 'attendances';
 
 $preview = null;
 $empMap  = [];
-$allEmployees = $pdo->query(
-    'SELECT e.id, e.full_name AS name, b.name AS branch_name
-     FROM employees e
-     LEFT JOIN branches b ON b.id = e.origin_branch_id
-     WHERE e.employment_status <> "resign"
-     ORDER BY e.full_name ASC'
-)->fetchAll();
+if ($isAdmin) {
+    $allEmployees = $pdo->query(
+        'SELECT e.id, e.full_name AS name, b.name AS branch_name
+         FROM employees e
+         LEFT JOIN branches b ON b.id = e.origin_branch_id
+         WHERE e.employment_status <> "resign"
+         ORDER BY e.full_name ASC'
+    )->fetchAll();
+} else {
+    $in = implode(',', array_map('intval', $allowedBranchIds));
+    $allEmployees = $pdo->query(
+        "SELECT e.id, e.full_name AS name, b.name AS branch_name
+         FROM employees e
+         LEFT JOIN branches b ON b.id = e.origin_branch_id
+         WHERE e.employment_status <> \"resign\"
+           AND e.origin_branch_id IN ({$in})
+         ORDER BY e.full_name ASC"
+    )->fetchAll();
+}
 
 if (is_post()) {
     verify_csrf();
@@ -83,8 +101,16 @@ if (is_post()) {
             flash('danger', 'Sesi preview tidak ditemukan. Silakan upload ulang file.');
             redirect('modules/attendances/import.php');
         }
-        $postedMap = $_POST['emp_map'] ?? [];
-        $saved = AttendanceImportHelper::saveRecords($records, is_array($postedMap) ? $postedMap : [], $pdo);
+        $postedMap = is_array($_POST['emp_map'] ?? null) ? $_POST['emp_map'] : [];
+        if (!$isAdmin) {
+            $allowedEmpIds = array_flip(array_map(static fn($e) => (int) $e['id'], $allEmployees));
+            foreach ($postedMap as $k => $eid) {
+                if (!isset($allowedEmpIds[(int) $eid])) {
+                    $postedMap[$k] = 0;
+                }
+            }
+        }
+        $saved = AttendanceImportHelper::saveRecords($records, $postedMap, $pdo);
         unset($_SESSION['att_import_records']);
         flash('success', "Berhasil mengimpor {$saved} data absensi ke database.");
         redirect('modules/attendances/index.php');

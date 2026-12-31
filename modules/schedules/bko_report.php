@@ -13,11 +13,15 @@ $isAdmin = $u['role'] === 'admin_dc';
 
 $month  = max(1, min(12, (int) input('month', date('n'))));
 $year   = max(2020, min(2035, (int) input('year', date('Y'))));
-$branch = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
+$allowedBranchIds = user_branch_ids($u);
+$branch = (int) input('branch', 0);
 $onlyBko = input('only_bko', '0') === '1';
 
-if (!$isAdmin && $branch <= 0) {
+if (!$isAdmin && empty($allowedBranchIds)) {
     abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
+}
+if (!$isAdmin && $branch > 0 && !in_array($branch, $allowedBranchIds, true)) {
+    $branch = 0;
 }
 
 $start = sprintf('%04d-%02d-01', $year, $month);
@@ -36,6 +40,9 @@ $params = [':start' => $start, ':end' => $end];
 if ($branch > 0) {
     $sql .= ' AND e.origin_branch_id = :branch';
     $params[':branch'] = $branch;
+} elseif (!$isAdmin) {
+    $inB = implode(',', array_map('intval', $allowedBranchIds));
+    $sql .= " AND e.origin_branch_id IN ({$inB})";
 }
 $sql .= ' ORDER BY bo.id, e.full_name';
 

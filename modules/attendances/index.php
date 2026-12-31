@@ -134,11 +134,16 @@ if ($role === 'karyawan') {
    TAMPILAN ADMIN DC & SPV — Rekap Absensi Bulanan
    ===================================================================== */
 $isAdmin = $role === 'admin_dc';
-$branch  = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
+$isSpv   = $role === 'spv';
+$allowedBranchIds = user_branch_ids($u);
+$branch  = (int) input('branch', 0);
 $q       = (string) input('q');
 
-if (!$isAdmin && $branch <= 0) {
+if (!$isAdmin && empty($allowedBranchIds)) {
     abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
+}
+if (!$isAdmin && $branch > 0 && !in_array($branch, $allowedBranchIds, true)) {
+    $branch = 0;
 }
 
 $empWhere  = ["e.employment_status <> 'resign'"];
@@ -146,6 +151,9 @@ $empParams = [];
 if ($branch > 0) {
     $empWhere[] = 'e.origin_branch_id = :branch';
     $empParams[':branch'] = $branch;
+} elseif (!$isAdmin) {
+    $inB = implode(',', array_map('intval', $allowedBranchIds));
+    $empWhere[] = "e.origin_branch_id IN ({$inB})";
 }
 if ($q !== '') {
     $empWhere[] = '(e.full_name LIKE :q1 OR e.nik LIKE :q2)';
@@ -244,7 +252,12 @@ if (input('export') === 'csv') {
     exit;
 }
 
-$branches = $pdo->query('SELECT id, name FROM branches ORDER BY is_active DESC, id')->fetchAll();
+if ($isAdmin) {
+    $branches = $pdo->query('SELECT id, name FROM branches ORDER BY is_active DESC, id')->fetchAll();
+} else {
+    $inB = implode(',', array_map('intval', $allowedBranchIds));
+    $branches = $pdo->query("SELECT id, name FROM branches WHERE id IN ({$inB}) ORDER BY is_active DESC, id")->fetchAll();
+}
 $pageTitle = 'Rekap Absensi Bulanan';
 require __DIR__ . '/../../includes/header.php';
 ?>
@@ -254,7 +267,7 @@ require __DIR__ . '/../../includes/header.php';
         <p class="text-muted small mb-0"><?= e(BULAN_ID[$month] . ' ' . $year) ?> &middot; <?= count($recap) ?> karyawan</p>
     </div>
     <div class="d-flex gap-2">
-        <?php if ($isAdmin): ?>
+        <?php if (in_array($role, ['admin_dc', 'spv', 'admin_cabang'], true)): ?>
             <a href="<?= e(url('modules/attendances/import.php')) ?>" class="btn btn-primary btn-sm rounded-pill px-3"><i class="bi bi-upload me-1"></i>Import Mesin Absen</a>
         <?php endif; ?>
         <a href="<?= e(query_with(['export' => 'csv'])) ?>" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-download me-1"></i>Export CSV</a>
@@ -277,9 +290,9 @@ require __DIR__ . '/../../includes/header.php';
                 <option value="<?= $y ?>" <?= $y === $year ? 'selected' : '' ?>><?= $y ?></option>
             <?php endfor; ?>
         </select>
-        <?php if ($isAdmin): ?>
+        <?php if ($isAdmin || count($branches) > 1): ?>
             <select name="branch" class="form-select form-select-sm w-auto rounded-pill" data-autosubmit>
-                <option value="">Semua cabang</option>
+                <option value=""><?= $isAdmin ? 'Semua cabang' : 'Semua cabang saya' ?></option>
                 <?php foreach ($branches as $b): ?>
                     <option value="<?= (int) $b['id'] ?>" <?= $branch === (int) $b['id'] ? 'selected' : '' ?>><?= e($b['name']) ?></option>
                 <?php endforeach; ?>

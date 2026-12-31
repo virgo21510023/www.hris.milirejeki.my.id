@@ -75,20 +75,18 @@ if ($action === 'save') {
         redirect($backUrl);
     }
 
-    // SPV & Admin Cabang hanya boleh mengatur karyawan di cabangnya; Admin Cabang boleh menugaskan BKO ke cabang lain
+    // SPV (multi-cabang) & Admin Cabang (1 cabang) hanya boleh mengatur karyawan di area cabangnya
     if (!$isAdmin) {
-        if ((int) $emp['origin_branch_id'] !== (int) $u['branch_id']) {
-            $msg = 'Anda hanya dapat mengatur jadwal karyawan cabang Anda.';
+        if (!user_can_access_branch((int) $emp['origin_branch_id'], $u)) {
+            $msg = 'Anda hanya dapat mengatur jadwal karyawan di area cabang Anda.';
             if ($isAjax) json_response(['ok' => false, 'message' => $msg], 403);
             flash('danger', $msg);
             redirect($backUrl);
         }
-        if ($isAdminCabang) {
-            if ($branchId <= 0) {
-                $branchId = (int) ($emp['origin_branch_id'] ?? $u['branch_id']);
-            }
-        } else {
-            $branchId = (int) $u['branch_id'];
+        if ($branchId <= 0) {
+            $branchId = (int) ($emp['origin_branch_id'] ?? $u['branch_id']);
+        } elseif (!$isAdminCabang && $u['role'] === 'spv' && !user_can_access_branch($branchId, $u)) {
+            // SPV tetap boleh menugaskan ke cabang area yang dipegang atau BKO; biarkan sesuai input
         }
     } elseif ($branchId <= 0) {
         $branchId = (int) ($emp['origin_branch_id'] ?? 0);
@@ -164,7 +162,7 @@ if ($action === 'delete') {
     if (!$isAdmin) {
         $st = $pdo->prepare('SELECT origin_branch_id FROM employees WHERE id = ?');
         $st->execute([$empId]);
-        if ((int) $st->fetchColumn() !== (int) $u['branch_id']) {
+        if (!user_can_access_branch((int) $st->fetchColumn(), $u)) {
             $msg = 'Anda tidak berhak menghapus jadwal karyawan cabang lain.';
             if ($isAjax) json_response(['ok' => false, 'message' => $msg], 403);
             flash('danger', $msg);
@@ -187,7 +185,11 @@ if ($action === 'delete') {
    ===================================================================== */
 if ($action === 'copy_prev_week') {
     $targetStart = (string) input('week_start');
-    $branchId    = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? 0);
+    $allowedBranchIds = user_branch_ids($u);
+    $branchId    = (int) input('branch', 0);
+    if (!$isAdmin && $branchId > 0 && !in_array($branchId, $allowedBranchIds, true)) {
+        $branchId = 0;
+    }
 
     if (!valid_date($targetStart)) {
         flash('danger', 'Tanggal awal minggu tidak valid.');
@@ -203,13 +205,16 @@ if ($action === 'copy_prev_week') {
              WHERE s.work_date BETWEEN :start AND :end
                AND e.employment_status <> 'resign'";
     $params = [':start' => $srcStart, ':end' => $srcEnd];
+    if (!$isAdmin && empty($allowedBranchIds)) {
+        flash('danger', 'Akun Anda belum terhubung ke cabang.');
+        redirect($backUrl);
+    }
     if ($branchId > 0) {
         $sql .= ' AND e.origin_branch_id = :branch';
         $params[':branch'] = $branchId;
-    }
-    if (!$isAdmin && $branchId <= 0) {
-        flash('danger', 'Akun Anda belum terhubung ke cabang.');
-        redirect($backUrl);
+    } elseif (!$isAdmin) {
+        $inB = implode(',', array_map('intval', $allowedBranchIds));
+        $sql .= " AND e.origin_branch_id IN ({$inB})";
     }
 
     $st = $pdo->prepare($sql);

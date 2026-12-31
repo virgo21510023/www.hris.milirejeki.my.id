@@ -147,12 +147,16 @@ if ($role === 'karyawan') {
 
     $status  = (string) input('status');
     $type    = (string) input('type');
-    $branch  = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
+    $allowedBranchIds = user_branch_ids($u);
+    $branch  = (int) input('branch', 0);
     $page    = max(1, (int) input('page', 1));
     $perPage = 20;
 
-    if (!$isAdmin && $branch <= 0) {
+    if (!$isAdmin && empty($allowedBranchIds)) {
         abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
+    }
+    if (!$isAdmin && $branch > 0 && !in_array($branch, $allowedBranchIds, true)) {
+        $branch = 0;
     }
 
     $where  = [];
@@ -168,6 +172,9 @@ if ($role === 'karyawan') {
     if ($branch > 0) {
         $where[] = 'e.origin_branch_id = :branch';
         $params[':branch'] = $branch;
+    } elseif (!$isAdmin) {
+        $inB = implode(',', array_map('intval', $allowedBranchIds));
+        $where[] = "e.origin_branch_id IN ({$inB})";
     }
     $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
@@ -189,13 +196,25 @@ if ($role === 'karyawan') {
     $rows = $st->fetchAll();
 
     // Hitung ringkasan per status
-    $sumWhere  = $branch > 0 ? 'WHERE e.origin_branch_id = ' . (int) $branch : '';
+    if ($branch > 0) {
+        $sumWhere = 'WHERE e.origin_branch_id = ' . (int) $branch;
+    } elseif (!$isAdmin) {
+        $inB = implode(',', array_map('intval', $allowedBranchIds));
+        $sumWhere = "WHERE e.origin_branch_id IN ({$inB})";
+    } else {
+        $sumWhere = '';
+    }
     $sumRows   = $pdo->query("SELECT l.status, COUNT(*) c FROM leave_requests l JOIN employees e ON e.id = l.employee_id $sumWhere GROUP BY l.status")->fetchAll();
     $summary   = ['menunggu' => 0, 'disetujui' => 0, 'ditolak' => 0];
     foreach ($sumRows as $sr) {
         $summary[$sr['status']] = (int) $sr['c'];
     }
-    $branches = $pdo->query('SELECT id, name FROM branches ORDER BY is_active DESC, id')->fetchAll();
+    if ($isAdmin) {
+        $branches = $pdo->query('SELECT id, name FROM branches ORDER BY is_active DESC, id')->fetchAll();
+    } else {
+        $inB = implode(',', array_map('intval', $allowedBranchIds));
+        $branches = $pdo->query("SELECT id, name FROM branches WHERE id IN ({$inB}) ORDER BY is_active DESC, id")->fetchAll();
+    }
 
     require __DIR__ . '/../../includes/header.php';
     ?>
@@ -237,9 +256,9 @@ if ($role === 'karyawan') {
                 <option value="sakit" <?= $type === 'sakit' ? 'selected' : '' ?>>Sakit</option>
                 <option value="cuti" <?= $type === 'cuti' ? 'selected' : '' ?>>Cuti</option>
             </select>
-            <?php if ($isAdmin): ?>
+            <?php if ($isAdmin || count($branches) > 1): ?>
                 <select name="branch" class="form-select form-select-sm w-auto rounded-pill" data-autosubmit>
-                    <option value="">Semua cabang</option>
+                    <option value=""><?= $isAdmin ? 'Semua cabang' : 'Semua cabang saya' ?></option>
                     <?php foreach ($branches as $b): ?>
                         <option value="<?= (int) $b['id'] ?>" <?= $branch === (int) $b['id'] ? 'selected' : '' ?>><?= e($b['name']) ?></option>
                     <?php endforeach; ?>

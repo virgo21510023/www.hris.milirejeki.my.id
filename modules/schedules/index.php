@@ -140,13 +140,17 @@ if ($role === 'karyawan') {
    TAMPILAN ADMIN DC & SPV (Matriks Mingguan / Bulanan)
    ===================================================================== */
 $isAdmin = $role === 'admin_dc';
+$allowedBranchIds = user_branch_ids($u);
 $view    = input('view', 'week') === 'month' ? 'month' : 'week';
 $month   = max(1, min(12, (int) input('month', date('n'))));
 $year    = max(2020, min(2035, (int) input('year', date('Y'))));
-$branch  = $isAdmin ? (int) input('branch', 0) : (int) ($u['branch_id'] ?? -1);
+$branch  = (int) input('branch', 0);
 
-if (!$isAdmin && $branch <= 0) {
+if (!$isAdmin && empty($allowedBranchIds)) {
     abort(403, 'Akun Anda belum terhubung ke cabang. Hubungi Admin DC.');
+}
+if (!$isAdmin && $branch > 0 && !in_array($branch, $allowedBranchIds, true)) {
+    $branch = 0;
 }
 
 // Hitung rentang tanggal
@@ -173,8 +177,11 @@ for ($d = strtotime($start); $d <= strtotime($end); $d = strtotime('+1 day', $d)
     $dates[] = date('Y-m-d', $d);
 }
 
-// Daftar cabang
+// Daftar cabang (seluruhnya untuk pilihan BKO, dan subset untuk filter area SPV)
 $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY id')->fetchAll();
+$filterBranches = $isAdmin
+    ? $branches
+    : array_values(array_filter($branches, static fn($b) => in_array((int) $b['id'], $allowedBranchIds, true)));
 $branchMap = [];
 foreach ($branches as $b) {
     $branchMap[(int) $b['id']] = $b['name'];
@@ -189,6 +196,9 @@ $empParams = [];
 if ($branch > 0) {
     $empSql .= ' AND e.origin_branch_id = ?';
     $empParams[] = $branch;
+} elseif (!$isAdmin) {
+    $inB = implode(',', array_map('intval', $allowedBranchIds));
+    $empSql .= " AND e.origin_branch_id IN ({$inB})";
 }
 $empSql .= ' ORDER BY b.id, e.full_name';
 $stEmp = $pdo->prepare($empSql);
@@ -282,10 +292,10 @@ require __DIR__ . '/../../includes/header.php';
 
         <input type="search" id="schQuickSearch" class="form-control form-control-sm rounded-pill" style="max-width:190px" placeholder="Cari karyawan...">
 
-        <?php if ($isAdmin): ?>
+        <?php if ($isAdmin || count($filterBranches) > 1): ?>
             <select name="branch" class="form-select form-select-sm w-auto rounded-pill ms-md-auto" data-autosubmit>
-                <option value="">Semua cabang</option>
-                <?php foreach ($branches as $b): ?>
+                <option value=""><?= $isAdmin ? 'Semua cabang' : 'Semua cabang saya' ?></option>
+                <?php foreach ($filterBranches as $b): ?>
                     <option value="<?= (int) $b['id'] ?>" <?= $branch === (int) $b['id'] ? 'selected' : '' ?>><?= e($b['name']) ?></option>
                 <?php endforeach; ?>
             </select>

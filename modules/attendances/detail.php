@@ -82,7 +82,7 @@ if (!$emp) {
     echo json_encode(['ok' => false, 'message' => 'Karyawan tidak ditemukan.']);
     exit;
 }
-if (!$isAdmin && (int) $emp['origin_branch_id'] !== (int) $u['branch_id']) {
+if (!$isAdmin && !user_can_access_branch((int) $emp['origin_branch_id'], $u)) {
     http_response_code(403);
     echo json_encode(['ok' => false, 'message' => 'Akses ditolak.']);
     exit;

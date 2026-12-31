@@ -25,6 +25,13 @@ if (is_post()) {
         $password    = (string) ($_POST['password'] ?? '');
         $role        = (string) input('role', 'karyawan');
         $branchId    = (int) input('branch_id', 0);
+        $branchIds   = array_values(array_unique(array_filter(
+            array_map('intval', is_array($_POST['branch_ids'] ?? null) ? $_POST['branch_ids'] : []),
+            static fn($v) => $v > 0
+        )));
+        if ($role === 'spv' && !$branchIds && $branchId > 0) {
+            $branchIds = [$branchId];
+        }
         $isActive    = (int) input('is_active', 1) === 1 ? 1 : 0;
 
         $errors = [];
@@ -42,8 +49,11 @@ if (is_post()) {
             $errors[] = 'Role tidak valid.';
         }
 
-        if (in_array($role, ['spv', 'admin_cabang'], true) && $branchId <= 0) {
-            $errors[] = 'Cabang wajib dipilih untuk role SPV / Admin Cabang.';
+        if ($role === 'admin_cabang' && $branchId <= 0) {
+            $errors[] = 'Cabang wajib dipilih untuk role Admin Cabang.';
+        }
+        if ($role === 'spv' && empty($branchIds)) {
+            $errors[] = 'Pilih minimal 1 cabang/outlet untuk role SPV.';
         }
 
         if ($id === 0) {
@@ -87,9 +97,15 @@ if (is_post()) {
             redirect('modules/users/index.php');
         }
 
-        $empVal    = $employeeId > 0 ? $employeeId : null;
-        $emailVal  = $email !== '' ? $email : null;
-        $branchVal = (in_array($role, ['spv', 'admin_cabang'], true) && $branchId > 0) ? $branchId : null;
+        $empVal   = $employeeId > 0 ? $employeeId : null;
+        $emailVal = $email !== '' ? $email : null;
+        if ($role === 'spv') {
+            $branchVal = $branchIds[0] ?? null;
+        } elseif ($role === 'admin_cabang' && $branchId > 0) {
+            $branchVal = $branchId;
+        } else {
+            $branchVal = null;
+        }
 
         if ($id === 0) {
             $hash = password_hash($password, PASSWORD_DEFAULT);
@@ -98,6 +114,8 @@ if (is_post()) {
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             );
             $st->execute([$username, $emailVal, $hash, $role, $empVal, $branchVal, $isActive]);
+            $savedId = (int) $pdo->lastInsertId();
+            save_user_branches($savedId, $role === 'spv' ? $branchIds : []);
             flash('success', "Akun @{$username} berhasil ditambahkan.");
         } else {
             if ($password !== '') {
@@ -116,6 +134,7 @@ if (is_post()) {
                 );
                 $st->execute([$username, $emailVal, $role, $empVal, $branchVal, $isActive, $id]);
             }
+            save_user_branches($id, $role === 'spv' ? $branchIds : []);
             flash('success', "Akun @{$username} berhasil diperbarui.");
         }
         redirect('modules/users/index.php');
@@ -277,6 +296,21 @@ $st = $pdo->prepare($sql);
 $st->execute($params);
 $users = $st->fetchAll();
 
+ensure_user_branches_schema();
+$userBranchIdsMap = [];
+$userBranchNamesMap = [];
+$ubRows = $pdo->query(
+    'SELECT ub.user_id, ub.branch_id, b.name AS branch_name
+       FROM user_branches ub
+       JOIN branches b ON b.id = ub.branch_id
+   ORDER BY b.id ASC'
+)->fetchAll();
+foreach ($ubRows as $ub) {
+    $uid = (int) $ub['user_id'];
+    $userBranchIdsMap[$uid][] = (int) $ub['branch_id'];
+    $userBranchNamesMap[$uid][] = $ub['branch_name'];
+}
+
 // Hitung karyawan aktif yang belum punya akun (untuk badge tombol Generate Otomatis)
 $unlinkedCount = (int) $pdo->query(
     "SELECT COUNT(*)
@@ -397,7 +431,14 @@ require __DIR__ . '/../../includes/header.php';
                         <?php
                         $isSelf     = (int) $row['id'] === (int) $u['id'];
                         $isActive   = (int) $row['is_active'] === 1;
-                        $branchDisp = in_array($row['role'], ['spv', 'admin_cabang'], true)
+                        $rowUid     = (int) $row['id'];
+                        $rowBranchIds = [];
+                        $rowBranchNames = [];
+                        if ($row['role'] === 'spv') {
+                            $rowBranchIds = $userBranchIdsMap[$rowUid] ?? (!empty($row['branch_id']) ? [(int) $row['branch_id']] : []);
+                            $rowBranchNames = $userBranchNamesMap[$rowUid] ?? (!empty($row['spv_branch_name']) ? [$row['spv_branch_name']] : []);
+                        }
+                        $branchDisp = $row['role'] === 'admin_cabang'
                             ? ($row['spv_branch_name'] ?: '—')
                             : ($row['emp_branch_name'] ?: '—');
                         ?>
@@ -424,7 +465,17 @@ require __DIR__ . '/../../includes/header.php';
                                     <?= e(role_label($row['role'])) ?>
                                 </span>
                             </td>
-                            <td class="small"><?= e($branchDisp) ?></td>
+                            <td class="small">
+                                <?php if ($row['role'] === 'spv' && $rowBranchNames): ?>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <?php foreach ($rowBranchNames as $bn): ?>
+                                            <span class="badge-soft badge-soft-info"><?= e($bn) ?></span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php else: ?>
+                                    <?= e($branchDisp) ?>
+                                <?php endif; ?>
+                            </td>
                             <td>
                                 <?= $isActive
                                     ? '<span class="badge-soft badge-soft-success">Aktif</span>'
@@ -444,6 +495,7 @@ require __DIR__ . '/../../includes/header.php';
                                             data-email="<?= e($row['email'] ?? '') ?>"
                                             data-role="<?= e($row['role']) ?>"
                                             data-branch-id="<?= (int) ($row['branch_id'] ?? 0) ?>"
+                                            data-branch-ids="<?= e(implode(',', $rowBranchIds)) ?>"
                                             data-is-active="<?= $isActive ? 1 : 0 ?>">
                                         <i class="bi bi-pencil"></i>
                                     </button>
@@ -541,13 +593,38 @@ require __DIR__ . '/../../includes/header.php';
                 </div>
 
                 <div class="mb-1 d-none" id="u_branch_wrap">
-                    <label class="form-label required">Cabang Ditugaskan (SPV / Admin Cabang)</label>
+                    <label class="form-label required">Cabang Ditugaskan (Admin Cabang)</label>
                     <select name="branch_id" id="u_branch_id" class="form-select">
                         <option value="0">— Pilih Cabang —</option>
                         <?php foreach ($branches as $br): ?>
                             <option value="<?= (int) $br['id'] ?>"><?= e($br['name']) ?> (<?= e($br['code']) ?>)</option>
                         <?php endforeach; ?>
                     </select>
+                </div>
+
+                <div class="mb-1 d-none" id="u_branches_wrap">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label required mb-0">Outlet / Cabang yang Dipegang (SPV)</label>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="btnCheckAllBranches">Pilih semua</button>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-muted" id="btnUncheckAllBranches">Kosongkan</button>
+                        </div>
+                    </div>
+                    <div class="border rounded-3 p-2" style="max-height:190px;overflow-y:auto">
+                        <div class="row g-1">
+                            <?php foreach ($branches as $br): ?>
+                                <div class="col-6">
+                                    <div class="form-check">
+                                        <input class="form-check-input u-branch-chk" type="checkbox" name="branch_ids[]" value="<?= (int) $br['id'] ?>" id="ub_<?= (int) $br['id'] ?>">
+                                        <label class="form-check-label small" for="ub_<?= (int) $br['id'] ?>">
+                                            <?= e($br['name']) ?> <span class="text-muted">(<?= e($br['code']) ?>)</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="form-text">SPV dapat melihat/edit jadwal, absensi, dan perizinan karyawan di seluruh outlet yang dicentang.</div>
                 </div>
             </div>
             <div class="modal-footer border-0 pt-0">
@@ -600,16 +677,30 @@ document.addEventListener('DOMContentLoaded', function () {
     const fActive   = document.getElementById('u_is_active');
     const fBranch   = document.getElementById('u_branch_id');
     const fBranchW  = document.getElementById('u_branch_wrap');
+    const fBranchesW = document.getElementById('u_branches_wrap');
+    const branchChks = document.querySelectorAll('.u-branch-chk');
     const mTitle    = document.getElementById('userModalTitle');
 
     function syncBranchField() {
-        const isSpv = fRole.value === 'spv' || fRole.value === 'admin_cabang';
-        fBranchW.classList.toggle('d-none', !isSpv);
-        fBranch.required = isSpv;
-        if (!isSpv) {
+        const isAdminCabang = fRole.value === 'admin_cabang';
+        const isSpv = fRole.value === 'spv';
+        fBranchW.classList.toggle('d-none', !isAdminCabang);
+        fBranch.required = isAdminCabang;
+        if (!isAdminCabang) {
             fBranch.value = '0';
         }
+        fBranchesW.classList.toggle('d-none', !isSpv);
+        if (!isSpv) {
+            branchChks.forEach(function (c) { c.checked = false; });
+        }
     }
+
+    document.getElementById('btnCheckAllBranches').addEventListener('click', function () {
+        branchChks.forEach(function (c) { c.checked = true; });
+    });
+    document.getElementById('btnUncheckAllBranches').addEventListener('click', function () {
+        branchChks.forEach(function (c) { c.checked = false; });
+    });
 
     fRole.addEventListener('change', syncBranchField);
 
@@ -637,6 +728,7 @@ document.addEventListener('DOMContentLoaded', function () {
         fRole.value   = 'karyawan';
         fActive.value = '1';
         fBranch.value = '0';
+        branchChks.forEach(function (c) { c.checked = false; });
         syncBranchField();
         userModal.show();
     });
@@ -656,6 +748,10 @@ document.addEventListener('DOMContentLoaded', function () {
             fRole.value   = btn.dataset.role || 'karyawan';
             fActive.value = btn.dataset.isActive || '1';
             fBranch.value = btn.dataset.branchId || '0';
+            var ids = (btn.dataset.branchIds || '').split(',').filter(Boolean);
+            branchChks.forEach(function (c) {
+                c.checked = ids.indexOf(c.value) !== -1;
+            });
             syncBranchField();
             userModal.show();
             return;

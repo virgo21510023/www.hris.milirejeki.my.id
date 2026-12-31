@@ -21,15 +21,18 @@ $announcements = $pdo->query(
    ===================================================================== */
 $branchScoped = in_array($role, ['spv', 'admin_cabang'], true);
 if ($role === 'admin_dc' || $branchScoped) {
-    $branchId = $branchScoped ? $u['branch_id'] : null;
-    $scope    = $branchId ? ' AND e.origin_branch_id = ' . (int) $branchId : '';
+    $branchIds = $branchScoped ? user_branch_ids($u) : [];
+    $branchId  = $branchIds[0] ?? null;
+    $scope     = $branchIds ? ' AND e.origin_branch_id IN (' . implode(',', array_map('intval', $branchIds)) . ')' : '';
     $branchName = null;
-    if ($branchId) {
-        $st = $pdo->prepare('SELECT name FROM branches WHERE id = ?');
-        $st->execute([$branchId]);
-        $branchName = $st->fetchColumn() ?: null;
+    if ($branchIds) {
+        $inB = implode(',', array_map('intval', $branchIds));
+        $bNames = $pdo->query("SELECT name FROM branches WHERE id IN ({$inB}) ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+        if ($bNames) {
+            $branchName = count($bNames) <= 3 ? implode(', ', $bNames) : (count($bNames) . ' Outlet Area');
+        }
     }
-    $spvNoBranch = $branchScoped && !$branchId;
+    $spvNoBranch = $branchScoped && empty($branchIds);
 
     // Jadwal shift hari ini (khusus Admin Cabang): karyawan cabang sendiri
     $todaySchedule = [];
@@ -92,8 +95,9 @@ if ($role === 'admin_dc' || $branchScoped) {
                 LEFT JOIN branches bo ON bo.id = e.origin_branch_id
                 LEFT JOIN branches ba ON ba.id = s.assigned_branch_id
                     WHERE s.work_date = CURDATE() AND s.is_bko = 1';
-        if ($branchId) {
-            $bkoSql .= ' AND (s.assigned_branch_id = ' . (int) $branchId . ' OR e.origin_branch_id = ' . (int) $branchId . ')';
+        if ($branchIds) {
+            $inB = implode(',', array_map('intval', $branchIds));
+            $bkoSql .= " AND (s.assigned_branch_id IN ({$inB}) OR e.origin_branch_id IN ({$inB}))";
         }
         $bkoToday = $pdo->query($bkoSql . ' ORDER BY e.full_name LIMIT 8')->fetchAll();
 
