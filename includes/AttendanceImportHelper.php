@@ -95,8 +95,10 @@ final class AttendanceImportHelper
         } elseif ($ext === 'xlsx') {
             $sheetList = SimpleXLSXReader::listSheets($path);
             if ($sheetList) {
-                foreach ($sheetList as $idx => $sName) {
-                    $sheets[] = ['name' => $sName, 'rows' => SimpleXLSXReader::parse($path, 'xlsx', $idx)];
+                foreach ($sheetList as $idx => $sInfo) {
+                    $sIdx = is_array($sInfo) ? ($sInfo['index'] ?? $idx) : $idx;
+                    $sName = is_array($sInfo) ? ($sInfo['name'] ?? ('Sheet' . ($idx + 1))) : (string) $sInfo;
+                    $sheets[] = ['name' => $sName, 'rows' => SimpleXLSXReader::parse($path, 'xlsx', $sIdx)];
                 }
             } else {
                 $sheets[] = ['name' => 'Sheet1', 'rows' => SimpleXLSXReader::parse($path, 'xlsx')];
@@ -167,7 +169,7 @@ final class AttendanceImportHelper
             $cnt = 0;
             foreach ($r as $cell) {
                 $v = trim((string) $cell);
-                if ($v !== '' && ctype_digit($v) && (int) $v >= 1 && (int) $v <= 31) {
+                if ($v !== '' && is_numeric($v) && (float) $v == (int) $v && (int) $v >= 1 && (int) $v <= 31) {
                     $cnt++;
                 }
             }
@@ -182,15 +184,15 @@ final class AttendanceImportHelper
                 $headerDateRow = $rows[$i];
             }
 
-            $line = trim(implode(' ', $rows[$i]));
+            $line = trim(preg_replace('/\s+/', ' ', implode(' ', $rows[$i])));
             if ($line === '') {
                 continue;
             }
 
             // Baris identitas karyawan: "ID:00000001 Nama:DiCKY Dept:MILI3" atau "ID: 9 Nama: Pandri Dept.: MILI1"
-            if (preg_match('/ID\s*:\s*\S+\s+Nama\s*:\s*(.+?)\s+Dept\.?\s*:\s*(\S*)/i', $line, $em)) {
+            if (preg_match('/ID\s*:\s*\S+\s+Nama\s*:\s*(.+?)(?:\s+Dept\.?\s*:\s*(\S*))?(?:\s+Shift\s*:|$)/i', $line, $em)) {
                 $rawName = trim($em[1]);
-                $dept = trim($em[2]) !== '' ? trim($em[2]) : $fileDept;
+                $dept = isset($em[2]) && trim($em[2]) !== '' ? trim($em[2]) : $fileDept;
 
                 $next1 = $rows[$i + 1] ?? [];
                 $next2 = $rows[$i + 2] ?? [];
@@ -235,7 +237,7 @@ final class AttendanceImportHelper
                         continue;
                     }
 
-                    if (preg_match_all('/\b([01]?\d|2[0-3]):([0-5]\d)\b/', $cell, $tm)) {
+                    if (preg_match_all('/([01]\d|2[0-3]):([0-5]\d)/', $cell, $tm)) {
                         $times = [];
                         foreach ($tm[0] as $t) {
                             $parts = explode(':', $t);
