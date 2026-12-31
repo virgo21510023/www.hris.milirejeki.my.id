@@ -1,0 +1,369 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/SimpleXLSReader.php';
+require_once __DIR__ . '/../libs/SimpleXLSXReader.php';
+
+/**
+ * Helper untuk mengimpor hasil mesin absensi (.xls, .xlsx, .csv, atau .zip berisi banyak file cabang).
+ */
+final class AttendanceImportHelper
+{
+    /**
+     * Parse 1 file atau 1 arsip .zip menjadi daftar record siap preview/simpan.
+     * Mengembalikan:
+     * [
+     *   'files' => [ ['name' => ..., 'records' => int, 'error' => ?string], ... ],
+     *   'records' => [ ['raw_name' => ..., 'dept' => ..., 'att_date' => 'YYYY-MM-DD', 'clock_in' => 'HH:MM:SS', 'clock_out' => ?string, 'scan_count' => int, 'source_file' => ...], ... ],
+     * ]
+     */
+    public static function parseUpload(string $tmpPath, string $origName): array
+    {
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        $filesSummary = [];
+        $allRecords = [];
+
+        if ($ext === 'zip') {
+            if (!class_exists('ZipArchive')) {
+                throw new RuntimeException('Ekstensi ZipArchive tidak tersedia di server.');
+            }
+            $zip = new ZipArchive();
+            if ($zip->open($tmpPath) !== true) {
+                throw new RuntimeException('Gagal membuka file ZIP.');
+            }
+            $tempDir = sys_get_temp_dir() . '/hris_att_' . bin2hex(random_bytes(6));
+            @mkdir($tempDir, 0755, true);
+
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = $zip->getNameIndex($i);
+                if (!$entryName || str_ends_with($entryName, '/')) {
+                    continue;
+                }
+                $base = basename($entryName);
+                if (str_starts_with($base, '.') || str_starts_with($base, '__MACOSX')) {
+                    continue;
+                }
+                $eExt = strtolower(pathinfo($base, PATHINFO_EXTENSION));
+                if (!in_array($eExt, ['xls', 'xlsx', 'csv'], true)) {
+                    continue;
+                }
+                $dest = $tempDir . '/' . $i . '_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $base);
+                $stream = $zip->getStream($entryName);
+                if ($stream) {
+                    file_put_contents($dest, stream_get_contents($stream));
+                    fclose($stream);
+                    try {
+                        $recs = self::parseSingleFile($dest, $base);
+                        $filesSummary[] = ['name' => $base, 'records' => count($recs), 'error' => null];
+                        array_push($allRecords, ...$recs);
+                    } catch (Throwable $e) {
+                        $filesSummary[] = ['name' => $base, 'records' => 0, 'error' => $e->getMessage()];
+                    }
+                    @unlink($dest);
+                }
+            }
+            $zip->close();
+            @rmdir($tempDir);
+        } else {
+            $recs = self::parseSingleFile($tmpPath, $origName);
+            $filesSummary[] = ['name' => $origName, 'records' => count($recs), 'error' => null];
+            $allRecords = $recs;
+        }
+
+        // Deduplikasi (jika 1 ZIP berisi beberapa file untuk cabang & tanggal yang sama, ambil yang paling lengkap)
+        $dedup = [];
+        foreach ($allRecords as $r) {
+            $key = mb_strtolower($r['raw_name']) . '|' . $r['dept'] . '|' . $r['att_date'];
+            if (!isset($dedup[$key]) || $r['scan_count'] > $dedup[$key]['scan_count']) {
+                $dedup[$key] = $r;
+            }
+        }
+
+        return [
+            'files'   => $filesSummary,
+            'records' => array_values($dedup),
+        ];
+    }
+
+    public static function parseSingleFile(string $path, string $origName): array
+    {
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        $sheets = [];
+
+        if ($ext === 'xls') {
+            $sheets = SimpleXLSReader::read($path);
+        } elseif ($ext === 'xlsx') {
+            $xlsx = SimpleXLSXReader::open($path);
+            foreach ($xlsx->sheetNames() as $idx => $sName) {
+                $sheets[] = ['name' => $sName, 'rows' => $xlsx->rows($idx)];
+            }
+        } elseif ($ext === 'csv') {
+            $rows = [];
+            if (($h = fopen($path, 'rb')) !== false) {
+                while (($data = fgetcsv($h, 0, ',')) !== false) {
+                    $rows[] = array_map(static fn($v) => trim((string) $v), $data);
+                }
+                fclose($h);
+            }
+            $sheets[] = ['name' => 'CSV', 'rows' => $rows];
+        } else {
+            throw new RuntimeException('Format file tidak didukung: ' . $ext);
+        }
+
+        $records = [];
+        foreach ($sheets as $sheet) {
+            $parsed = self::parseLaporanClockSheet($sheet['rows'], $origName);
+            if ($parsed) {
+                array_push($records, ...$parsed);
+            }
+        }
+        return $records;
+    }
+
+    /**
+     * Parse format "Laporan Clock" / Punch (ZKTeco / Fingerspot).
+     */
+    private static function parseLaporanClockSheet(array $rows, string $origName): array
+    {
+        if (count($rows) < 3) {
+            return [];
+        }
+
+        // 1. Cari periode tanggal di 5 baris pertama: "2026:2/26-3/25" atau "2026-03-01 ~ 2026-03-26"
+        $startYear = (int) date('Y');
+        $startMonth = (int) date('n');
+        $startDay = 1;
+        $endMonth = $startMonth;
+
+        for ($i = 0; $i < min(6, count($rows)); $i++) {
+            $line = implode(' ', $rows[$i]);
+            if (preg_match('/(\d{4})\s*:\s*(\d{1,2})\/(\d{1,2})\s*-\s*(\d{1,2})\/(\d{1,2})/', $line, $m)) {
+                $startYear  = (int) $m[1];
+                $startMonth = (int) $m[2];
+                $startDay   = (int) $m[3];
+                $endMonth   = (int) $m[4];
+                break;
+            }
+            if (preg_match('/(\d{4})-(\d{1,2})-(\d{1,2})\s*[~-]\s*(\d{4})-(\d{1,2})-(\d{1,2})/', $line, $m)) {
+                $startYear  = (int) $m[1];
+                $startMonth = (int) $m[2];
+                $startDay   = (int) $m[3];
+                $endMonth   = (int) $m[5];
+                break;
+            }
+        }
+
+        // Tebak nama cabang dari nama file jika Dept kosong
+        $fileDept = '';
+        if (preg_match('/MILI\s*0?(\d+)/i', $origName, $fm)) {
+            $fileDept = 'MILI ' . (int) $fm[1];
+        }
+
+        $records = [];
+        $n = count($rows);
+        for ($i = 0; $i < $n; $i++) {
+            $line = trim(implode(' ', $rows[$i]));
+            if ($line === '') {
+                continue;
+            }
+
+            // Baris identitas karyawan: "ID:00000001  Nama:DiCKY  Dept:MILI3  Shift:Shift1"
+            if (preg_match('/ID\s*:\s*\S+\s+Nama\s*:\s*(.+?)\s+Dept\s*:\s*(\S*)/i', $line, $em)) {
+                $rawName = trim($em[1]);
+                $dept = trim($em[2]) !== '' ? trim($em[2]) : $fileDept;
+
+                // Cari baris tanggal (angka 1..31) dan baris jam scan tepat di bawahnya
+                $dateRow = $rows[$i + 1] ?? [];
+                $scanRow = $rows[$i + 2] ?? [];
+                if (empty($dateRow) || empty($scanRow)) {
+                    continue;
+                }
+
+                // Map setiap kolom tanggal ke YYYY-MM-DD
+                $curYear = $startYear;
+                $curMonth = $startMonth;
+                $prevDay = 0;
+
+                foreach ($dateRow as $colIdx => $dayStr) {
+                    $day = (int) trim((string) $dayStr);
+                    if ($day < 1 || $day > 31) {
+                        continue;
+                    }
+                    if ($prevDay > 0 && $day < $prevDay) {
+                        $curMonth++;
+                        if ($curMonth > 12) {
+                            $curMonth = 1;
+                            $curYear++;
+                        }
+                    } elseif ($prevDay === 0 && $day < $startDay && $endMonth !== $startMonth) {
+                        // Jika kolom pertama langsung bulan berikutnya
+                        $curMonth = $endMonth;
+                    }
+                    $prevDay = $day;
+
+                    $cell = trim((string) ($scanRow[$colIdx] ?? ''));
+                    if ($cell === '') {
+                        continue;
+                    }
+
+                    if (preg_match_all('/\b([01]?\d|2[0-3]):([0-5]\d)\b/', $cell, $tm)) {
+                        $times = [];
+                        foreach ($tm[0] as $t) {
+                            $parts = explode(':', $t);
+                            $times[] = sprintf('%02d:%02d:00', (int) $parts[0], (int) $parts[1]);
+                        }
+                        if ($times) {
+                            $attDate = sprintf('%04d-%02d-%02d', $curYear, $curMonth, $day);
+                            $clockIn = $times[0];
+                            $clockOut = count($times) >= 2 ? $times[count($times) - 1] : null;
+                            $records[] = [
+                                'raw_name'    => $rawName,
+                                'dept'        => $dept,
+                                'att_date'    => $attDate,
+                                'clock_in'    => $clockIn,
+                                'clock_out'   => $clockOut,
+                                'scan_count'  => count($times),
+                                'source_file' => $origName,
+                            ];
+                        }
+                    }
+                }
+                $i += 2;
+            }
+        }
+        return $records;
+    }
+
+    /**
+     * Cocokkan nama dari mesin absen ke daftar karyawan di DB.
+     * Mengembalikan map [ key => ['employee_id' => ?int, 'emp_name' => ?string, 'branch_name' => ?string, 'match_type' => 'exact'|'fuzzy'|'none'] ]
+     */
+    public static function matchEmployees(array $records, PDO $pdo): array
+    {
+        $emps = $pdo->query(
+            'SELECT e.id, e.nik, e.name, b.name AS branch_name, b.code AS branch_code
+             FROM employees e
+             LEFT JOIN branches b ON b.id = e.branch_id
+             WHERE e.status = "active"
+             ORDER BY e.name ASC'
+        )->fetchAll();
+
+        $norm = static function (string $s): string {
+            $s = mb_strtolower(trim($s));
+            $s = preg_replace('/[^a-z0-9\s]/', ' ', $s);
+            return trim(preg_replace('/\s+/', ' ', $s));
+        };
+
+        $deptNum = static function (string $d): string {
+            if (preg_match('/(\d+)/', $d, $m)) {
+                return (string) (int) $m[1];
+            }
+            return '';
+        };
+
+        $map = [];
+        foreach ($records as $r) {
+            $key = $r['raw_name'] . '|' . $r['dept'];
+            if (isset($map[$key])) {
+                continue;
+            }
+            $target = $norm($r['raw_name']);
+            $targetDept = $deptNum($r['dept']);
+
+            $best = null;
+            $bestScore = 0;
+            $matchType = 'none';
+
+            foreach ($emps as $e) {
+                $eName = $norm($e['name']);
+                $eBranchNum = $deptNum((string) ($e['branch_name'] ?? ''));
+                $sameBranch = ($targetDept !== '' && $eBranchNum === $targetDept);
+
+                if ($eName === $target) {
+                    $score = $sameBranch ? 100 : 90;
+                    if ($score > $bestScore) {
+                        $best = $e;
+                        $bestScore = $score;
+                        $matchType = 'exact';
+                    }
+                } elseif ($target !== '' && (str_starts_with($eName, $target . ' ') || str_contains($eName, $target))) {
+                    $score = $sameBranch ? 80 : 60;
+                    if ($score > $bestScore) {
+                        $best = $e;
+                        $bestScore = $score;
+                        $matchType = 'fuzzy';
+                    }
+                }
+            }
+
+            $map[$key] = [
+                'raw_name'    => $r['raw_name'],
+                'dept'        => $r['dept'],
+                'employee_id' => $best ? (int) $best['id'] : null,
+                'emp_name'    => $best ? $best['name'] : null,
+                'branch_name' => $best ? ($best['branch_name'] ?? '') : null,
+                'match_type'  => $matchType,
+            ];
+        }
+        return $map;
+    }
+
+    /**
+     * Simpan record absensi ke tabel attendances dengan deteksi telat dari jadwal (schedules).
+     */
+    public static function saveRecords(array $records, array $empMapping, PDO $pdo): int
+    {
+        // Ambil jadwal shift untuk menentukan telat (toleransi 15 menit)
+        $schedStmt = $pdo->prepare(
+            'SELECT s.start_time, s.shift_type, s.notes
+             FROM schedules s
+             WHERE s.employee_id = ? AND s.work_date = ?
+             LIMIT 1'
+        );
+        $upsert = $pdo->prepare(
+            'INSERT INTO attendances (employee_id, att_date, clock_in, clock_out, status, notes, source)
+             VALUES (?, ?, ?, ?, ?, ?, "machine")
+             ON DUPLICATE KEY UPDATE
+                clock_in = VALUES(clock_in),
+                clock_out = VALUES(clock_out),
+                status = VALUES(status),
+                notes = VALUES(notes),
+                source = "machine"'
+        );
+
+        $saved = 0;
+        foreach ($records as $r) {
+            $key = $r['raw_name'] . '|' . $r['dept'];
+            $empId = (int) ($empMapping[$key] ?? 0);
+            if ($empId <= 0) {
+                continue;
+            }
+
+            $status = 'present';
+            $notes = $r['clock_out'] === null ? 'Scan 1x (mesin)' : 'Import mesin';
+
+            $schedStmt->execute([$empId, $r['att_date']]);
+            $sch = $schedStmt->fetch();
+            if ($sch && !empty($sch['start_time']) && $sch['shift_type'] !== 'libur') {
+                $schStart = strtotime($r['att_date'] . ' ' . $sch['start_time']);
+                $actualIn = strtotime($r['att_date'] . ' ' . $r['clock_in']);
+                if ($actualIn > ($schStart + 15 * 60)) {
+                    $status = 'late';
+                    $lateMin = (int) round(($actualIn - $schStart) / 60);
+                    $notes = "Telat {$lateMin} mnt (mesin)";
+                }
+            }
+
+            $upsert->execute([
+                $empId,
+                $r['att_date'],
+                $r['clock_in'],
+                $r['clock_out'],
+                $status,
+                $notes,
+            ]);
+            $saved++;
+        }
+        return $saved;
+    }
+}
