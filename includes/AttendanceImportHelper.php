@@ -349,12 +349,13 @@ final class AttendanceImportHelper
             'SELECT shift_name FROM schedules WHERE employee_id = ? AND work_date = ? LIMIT 1'
         );
         $upsert = $pdo->prepare(
-            'INSERT INTO attendances (employee_id, att_date, clock_in, clock_out, status, notes, source)
-             VALUES (?, ?, ?, ?, ?, ?, "machine")
+            'INSERT INTO attendances (employee_id, work_date, clock_in, clock_out, status, late_minutes, notes, source)
+             VALUES (?, ?, ?, ?, ?, ?, ?, "machine")
              ON DUPLICATE KEY UPDATE
                 clock_in = VALUES(clock_in),
                 clock_out = VALUES(clock_out),
                 status = VALUES(status),
+                late_minutes = VALUES(late_minutes),
                 notes = VALUES(notes),
                 source = "machine"'
         );
@@ -368,6 +369,7 @@ final class AttendanceImportHelper
             }
 
             $status = 'present';
+            $lateMin = 0;
             $notes = $r['clock_out'] === null ? 'Scan 1x (mesin)' : 'Import mesin';
 
             $schedStmt->execute([$empId, $r['att_date']]);
@@ -391,6 +393,7 @@ final class AttendanceImportHelper
                 $r['clock_in'],
                 $r['clock_out'],
                 $status,
+                $lateMin,
                 $notes,
             ]);
             $saved++;
