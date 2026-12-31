@@ -93,9 +93,13 @@ final class AttendanceImportHelper
         if ($ext === 'xls') {
             $sheets = SimpleXLSReader::read($path);
         } elseif ($ext === 'xlsx') {
-            $xlsx = SimpleXLSXReader::open($path);
-            foreach ($xlsx->sheetNames() as $idx => $sName) {
-                $sheets[] = ['name' => $sName, 'rows' => $xlsx->rows($idx)];
+            $sheetList = SimpleXLSXReader::listSheets($path);
+            if ($sheetList) {
+                foreach ($sheetList as $idx => $sName) {
+                    $sheets[] = ['name' => $sName, 'rows' => SimpleXLSXReader::parse($path, 'xlsx', $idx)];
+                }
+            } else {
+                $sheets[] = ['name' => 'Sheet1', 'rows' => SimpleXLSXReader::parse($path, 'xlsx')];
             }
         } elseif ($ext === 'csv') {
             $rows = [];
