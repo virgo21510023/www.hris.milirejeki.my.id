@@ -163,22 +163,47 @@ final class AttendanceImportHelper
             $fileDept = 'MILI ' . (int) $fm[1];
         }
 
+        $isDateRow = static function (array $r): bool {
+            $cnt = 0;
+            foreach ($r as $cell) {
+                $v = trim((string) $cell);
+                if ($v !== '' && ctype_digit($v) && (int) $v >= 1 && (int) $v <= 31) {
+                    $cnt++;
+                }
+            }
+            return $cnt >= 5;
+        };
+
+        $headerDateRow = [];
         $records = [];
         $n = count($rows);
         for ($i = 0; $i < $n; $i++) {
+            if (empty($headerDateRow) && $isDateRow($rows[$i])) {
+                $headerDateRow = $rows[$i];
+            }
+
             $line = trim(implode(' ', $rows[$i]));
             if ($line === '') {
                 continue;
             }
 
-            // Baris identitas karyawan: "ID:00000001  Nama:DiCKY  Dept:MILI3  Shift:Shift1"
-            if (preg_match('/ID\s*:\s*\S+\s+Nama\s*:\s*(.+?)\s+Dept\s*:\s*(\S*)/i', $line, $em)) {
+            // Baris identitas karyawan: "ID:00000001 Nama:DiCKY Dept:MILI3" atau "ID: 9 Nama: Pandri Dept.: MILI1"
+            if (preg_match('/ID\s*:\s*\S+\s+Nama\s*:\s*(.+?)\s+Dept\.?\s*:\s*(\S*)/i', $line, $em)) {
                 $rawName = trim($em[1]);
                 $dept = trim($em[2]) !== '' ? trim($em[2]) : $fileDept;
 
-                // Cari baris tanggal (angka 1..31) dan baris jam scan tepat di bawahnya
-                $dateRow = $rows[$i + 1] ?? [];
-                $scanRow = $rows[$i + 2] ?? [];
+                $next1 = $rows[$i + 1] ?? [];
+                $next2 = $rows[$i + 2] ?? [];
+                if ($isDateRow($next1)) {
+                    $dateRow = $next1;
+                    $scanRow = $next2;
+                    $step = 2;
+                } else {
+                    $dateRow = $headerDateRow;
+                    $scanRow = $next1;
+                    $step = 1;
+                }
+
                 if (empty($dateRow) || empty($scanRow)) {
                     continue;
                 }
@@ -232,7 +257,7 @@ final class AttendanceImportHelper
                         }
                     }
                 }
-                $i += 2;
+                $i += $step;
             }
         }
         return $records;
