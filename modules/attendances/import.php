@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/AttendanceImportHelper.php';
 
-require_role(['admin_dc', 'spv']);
+require_role('admin_dc', 'spv');
 
 $pdo = db();
 $pageTitle = 'Import Mesin Absen';
