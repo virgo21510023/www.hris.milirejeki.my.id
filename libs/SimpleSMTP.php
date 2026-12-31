@@ -77,8 +77,8 @@ final class SimpleSMTP
 
             if ($user !== '') {
                 $cmd('AUTH LOGIN', 334);
-                $cmd(base64_encode($user), 334);
-                $cmd(base64_encode($pass), 235);
+                $cmd(base64_encode($user), 334, 'SMTP_USER');
+                $cmd(base64_encode($pass), 235, 'SMTP_PASS');
             }
 
             $cmd("MAIL FROM:<{$from}>", 250);
