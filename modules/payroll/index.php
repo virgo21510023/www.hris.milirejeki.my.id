@@ -122,6 +122,24 @@ if (is_post()) {
         redirect('modules/payroll/index.php?period_id=' . $periodId);
     }
 
+    if ($action === 'retry_failed' && $periodId > 0) {
+        $stRetry = $pdo->prepare(
+            "UPDATE payrolls p JOIN employees e ON e.id = p.employee_id
+                SET p.email_status = 'pending'
+              WHERE p.period_id = ? AND p.email_status = 'failed' AND e.email IS NOT NULL AND e.email <> ''"
+        );
+        $stRetry->execute([$periodId]);
+        $requeued = $stRetry->rowCount();
+        if ($requeued > 0) {
+            $pdo->prepare("UPDATE payroll_periods SET status = 'sending' WHERE id = ?")->execute([$periodId]);
+            write_log('payroll', "RETRY_FAILED period_id={$periodId} count={$requeued} by={$u['username']}");
+            flash('success', "{$requeued} email berstatus gagal telah dimasukkan kembali ke antrean pengiriman.");
+        } else {
+            flash('info', 'Tidak ada email gagal dengan alamat email valid untuk dikirim ulang.');
+        }
+        redirect('modules/payroll/index.php?period_id=' . $periodId);
+    }
+
     if ($action === 'test_smtp') {
         $testEmail = trim((string) input('test_email'));
         if (!filter_var($testEmail, FILTER_VALIDATE_EMAIL)) {
@@ -255,6 +273,18 @@ require __DIR__ . '/../../includes/header.php';
                         </button>
                     </form>
                 <?php endif; ?>
+                <?php if ($stats['failed'] > 0): ?>
+                    <form method="post" class="d-inline">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="retry_failed">
+                        <input type="hidden" name="period_id" value="<?= $periodId ?>">
+                        <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3"
+                                data-confirm-title="Kirim ulang semua yang gagal?"
+                                data-confirm="Sebanyak <?= (int) $stats['failed'] ?> slip berstatus Failed yang memiliki alamat email akan dimasukkan kembali ke antrean pengiriman (cron job berjalan otomatis tiap 2 menit).">
+                            <i class="bi bi-arrow-repeat me-1"></i>Kirim Ulang Gagal (<?= (int) $stats['failed'] ?>)
+                        </button>
+                    </form>
+                <?php endif; ?>
                 <form method="post" class="d-inline">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="queue_all">
@@ -271,7 +301,7 @@ require __DIR__ . '/../../includes/header.php';
 
     <div class="row g-3 mb-3">
         <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-blue"><i class="bi bi-people"></i></div><div><div class="stat-value"><?= $stats['total'] ?></div><div class="stat-label">Total Slip</div></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-green"><i class="bi bi-cash-stack"></i></div><div><div class="stat-value" style="font-size:1.1rem"><?= e(rupiah($stats['net'])) ?></div><div class="stat-label">Total THP</div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-green"><i class="bi bi-cash-stack"></i></div><div class="min-w-0"><div class="stat-value" style="font-size:clamp(.88rem,2.6vw,1.1rem);word-break:break-word"><?= e(rupiah($stats['net'])) ?></div><div class="stat-label">Total THP</div></div></div></div>
         <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value"><?= $stats['pending'] ?></div><div class="stat-label">Antrean Email</div></div></div></div>
         <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-purple"><i class="bi bi-envelope-check"></i></div><div><div class="stat-value"><?= $stats['sent'] ?></div><div class="stat-label">Terkirim<?= $stats['failed'] ? " ({$stats['failed']} gagal)" : '' ?></div></div></div></div>
     </div>
