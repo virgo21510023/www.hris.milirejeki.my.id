@@ -582,3 +582,46 @@ th.sortable-th.sort-desc .sort-icon {
 [data-bs-theme="dark"] .text-dark {
     color: var(--mr-text) !important;
 }
+
+/* ---------- Drag & Drop Upload Zone ---------- */
+.upload-dropzone {
+    border: 2px dashed var(--mr-border);
+    border-radius: 14px;
+    padding: 2rem 1.25rem;
+    text-align: center;
+    background: var(--mr-bg);
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease, transform .15s ease;
+}
+.upload-dropzone:hover,
+.upload-dropzone:focus-visible,
+.upload-dropzone.is-dragover {
+    border-color: var(--mr-primary);
+    background: var(--mr-primary-soft);
+    outline: none;
+}
+.upload-dropzone.is-dragover {
+    transform: scale(1.01);
+}
+.upload-dropzone-icon {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto .75rem;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--mr-primary-soft);
+    color: var(--mr-primary);
+    font-size: 1.6rem;
+}
+[data-bs-theme="dark"] .upload-dropzone {
+    background: #121822;
+    border-color: #334155;
+}
+[data-bs-theme="dark"] .upload-dropzone:hover,
+[data-bs-theme="dark"] .upload-dropzone:focus-visible,
+[data-bs-theme="dark"] .upload-dropzone.is-dragover {
+    border-color: var(--mr-primary);
+    background: rgba(96, 165, 250, .12);
+}
