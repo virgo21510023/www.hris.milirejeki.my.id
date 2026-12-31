@@ -46,11 +46,12 @@ final class SimpleSMTP
             }
             return $resp;
         };
-        $cmd = static function (string $c, int $expect) use ($sock, $read): void {
+        $cmd = static function (string $c, int $expect, ?string $label = null) use ($sock, $read): void {
             fwrite($sock, $c . "\r\n");
             $r = $read();
             if ((int) substr($r, 0, 3) !== $expect) {
-                throw new RuntimeException("SMTP error pada '{$c}': " . trim($r));
+                $what = $label ?? $c;
+                throw new RuntimeException("SMTP error pada '{$what}': " . trim($r));
             }
         };
 
@@ -116,7 +117,7 @@ final class SimpleSMTP
             }
             $body .= "--{$boundary}--\r\n.";
 
-            $cmd($body, 250);
+            $cmd($body, 250, 'DATA_BODY');
             $cmd('QUIT', 221);
         } finally {
             fclose($sock);
