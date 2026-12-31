@@ -302,9 +302,47 @@ require __DIR__ . '/../../includes/header.php';
     <div class="row g-3 mb-3">
         <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-blue"><i class="bi bi-people"></i></div><div><div class="stat-value"><?= $stats['total'] ?></div><div class="stat-label">Total Slip</div></div></div></div>
         <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-green"><i class="bi bi-cash-stack"></i></div><div class="min-w-0"><div class="stat-value" style="font-size:clamp(.88rem,2.6vw,1.1rem);word-break:break-word"><?= e(rupiah($stats['net'])) ?></div><div class="stat-label">Total THP</div></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value"><?= $stats['pending'] ?></div><div class="stat-label">Antrean Email</div></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-purple"><i class="bi bi-envelope-check"></i></div><div><div class="stat-value"><?= $stats['sent'] ?></div><div class="stat-label">Terkirim<?= $stats['failed'] ? " ({$stats['failed']} gagal)" : '' ?></div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-amber"><i class="bi bi-hourglass-split"></i></div><div><div class="stat-value" id="statPending"><?= $stats['pending'] ?></div><div class="stat-label">Antrean Email</div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card-soft stat-card"><div class="stat-icon bg-purple"><i class="bi bi-envelope-check"></i></div><div><div class="stat-value" id="statSent"><?= $stats['sent'] ?></div><div class="stat-label" id="statSentLabel">Terkirim<?= $stats['failed'] ? " ({$stats['failed']} gagal)" : '' ?></div></div></div></div>
     </div>
+
+    <?php
+    $showProgress = $activePeriod && ($activePeriod['status'] === 'sending' || $stats['pending'] > 0 || $stats['sent'] > 0 || $stats['failed'] > 0);
+    $withEmailInit = 0;
+    foreach ($slips as $sl) {
+        if (trim((string) ($sl['email'] ?? '')) !== '') $withEmailInit++;
+    }
+    $doneInit = $stats['sent'] + $stats['failed'];
+    $pctInit  = $withEmailInit > 0 ? (int) min(100, round(($doneInit / $withEmailInit) * 100)) : 0;
+    $sentPctInit = $withEmailInit > 0 ? round(($stats['sent'] / $withEmailInit) * 100, 1) : 0;
+    $failPctInit = $withEmailInit > 0 ? round(($stats['failed'] / $withEmailInit) * 100, 1) : 0;
+    $isSendingInit = $activePeriod && ($activePeriod['status'] === 'sending' || $stats['pending'] > 0);
+    ?>
+    <?php if ($showProgress): ?>
+        <div class="card-soft p-3 mb-3" id="emailProgressCard" data-period-id="<?= (int) $periodId ?>" data-sending="<?= $isSendingInit ? '1' : '0' ?>">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge-soft badge-soft-<?= $isSendingInit ? 'warning' : ($stats['failed'] > 0 ? 'danger' : 'success') ?>" id="progStatusBadge">
+                        <i class="bi <?= $isSendingInit ? 'bi-broadcast' : ($stats['failed'] > 0 ? 'bi-exclamation-triangle' : 'bi-check-circle') ?> me-1"></i>
+                        <span id="progStatusText"><?= $isSendingInit ? 'Mengirim Realtime...' : ($stats['failed'] > 0 ? 'Selesai dengan Gagal' : 'Selesai Terkirim') ?></span>
+                    </span>
+                    <span class="small fw-semibold" id="progPercent"><?= $pctInit ?>%</span>
+                </div>
+                <div class="small text-muted d-flex align-items-center gap-2">
+                    <span id="progSummary"><?= $doneInit ?> / <?= $withEmailInit ?> diproses</span>
+                    <span>&middot;</span>
+                    <span id="progUpdated">Update <?= date('H:i:s') ?></span>
+                    <button type="button" class="btn btn-light btn-sm rounded-pill py-0 px-2" id="progRefreshBtn" title="Segarkan sekarang">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="progress rounded-pill" style="height: 10px;" role="progressbar" aria-valuenow="<?= $pctInit ?>" aria-valuemin="0" aria-valuemax="100">
+                <div id="progBarSent" class="progress-bar bg-success<?= $isSendingInit ? ' progress-bar-striped progress-bar-animated' : '' ?>" style="width: <?= $sentPctInit ?>%"></div>
+                <div id="progBarFail" class="progress-bar bg-danger" style="width: <?= $failPctInit ?>%"></div>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <div class="card-soft">
         <div class="table-responsive">
@@ -327,7 +365,7 @@ require __DIR__ . '/../../includes/header.php';
                         </td>
                         <td class="small"><?= e($s['branch_name'] ?? '-') ?></td>
                         <td class="text-end font-monospace fw-semibold"><?= e(rupiah($s['net_salary'])) ?></td>
-                        <td>
+                        <td data-payroll-status="<?= (int) $s['id'] ?>">
                             <?php
                             $emCls = match ($s['email_status']) {
                                 'sent' => 'success', 'failed' => 'danger', default => 'warning'
@@ -412,4 +450,92 @@ require __DIR__ . '/../../includes/header.php';
         </form>
     </div>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var card = document.getElementById('emailProgressCard');
+    if (!card) return;
+
+    var periodId = card.getAttribute('data-period-id');
+    var apiUrl = <?= json_encode(url('modules/payroll/progress_api.php')) ?> + '?period_id=' + encodeURIComponent(periodId);
+    var statPending   = document.getElementById('statPending');
+    var statSent      = document.getElementById('statSent');
+    var statSentLabel = document.getElementById('statSentLabel');
+    var barSent       = document.getElementById('progBarSent');
+    var barFail       = document.getElementById('progBarFail');
+    var statusBadge   = document.getElementById('progStatusBadge');
+    var statusText    = document.getElementById('progStatusText');
+    var percentEl     = document.getElementById('progPercent');
+    var summaryEl     = document.getElementById('progSummary');
+    var updatedEl     = document.getElementById('progUpdated');
+    var refreshBtn    = document.getElementById('progRefreshBtn');
+    var timer         = null;
+
+    function badgeClass(st) {
+        if (st === 'sent') return 'badge-soft-success';
+        if (st === 'failed') return 'badge-soft-danger';
+        return 'badge-soft-warning';
+    }
+
+    function applyUpdate(d) {
+        if (!d || !d.ok) return;
+        var denom = d.with_email > 0 ? d.with_email : Math.max(1, d.total);
+        var sentPct = Math.round((d.sent / denom) * 1000) / 10;
+        var failPct = Math.round((d.failed / denom) * 1000) / 10;
+        var isSending = (d.period_status === 'sending' || d.pending > 0);
+
+        if (statPending) statPending.textContent = d.pending;
+        if (statSent) statSent.textContent = d.sent;
+        if (statSentLabel) statSentLabel.textContent = 'Terkirim' + (d.failed > 0 ? ' (' + d.failed + ' gagal)' : '');
+        if (barSent) {
+            barSent.style.width = sentPct + '%';
+            barSent.classList.toggle('progress-bar-striped', isSending);
+            barSent.classList.toggle('progress-bar-animated', isSending);
+        }
+        if (barFail) barFail.style.width = failPct + '%';
+        if (percentEl) percentEl.textContent = d.percent + '%';
+        if (summaryEl) summaryEl.textContent = d.done + ' / ' + d.with_email + ' diproses';
+        if (updatedEl) updatedEl.textContent = 'Update ' + d.updated_at;
+
+        if (statusBadge && statusText) {
+            statusBadge.className = 'badge-soft ' + (isSending ? 'badge-soft-warning' : (d.failed > 0 ? 'badge-soft-danger' : 'badge-soft-success'));
+            statusText.textContent = isSending ? 'Mengirim Realtime...' : (d.failed > 0 ? 'Selesai dengan Gagal' : 'Selesai Terkirim');
+        }
+
+        if (d.items) {
+            Object.keys(d.items).forEach(function (pid) {
+                var td = document.querySelector('td[data-payroll-status="' + pid + '"]');
+                if (!td) return;
+                var info = d.items[pid];
+                var label = info.status ? (info.status.charAt(0).toUpperCase() + info.status.slice(1)) : 'Pending';
+                var html = '<span class="badge-soft ' + badgeClass(info.status) + '">' + label + '</span>';
+                if (info.sent_at) {
+                    html += '<div class="text-muted" style="font-size:.7rem">' + info.sent_at + '</div>';
+                }
+                td.innerHTML = html;
+            });
+        }
+
+        if (!isSending && timer) {
+            clearInterval(timer);
+            timer = null;
+        }
+    }
+
+    function poll() {
+        if (document.visibilityState === 'hidden') return;
+        fetch(apiUrl, { cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(applyUpdate)
+            .catch(function () {});
+    }
+
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', poll);
+    }
+
+    if (card.getAttribute('data-sending') === '1') {
+        timer = setInterval(poll, 5000);
+    }
+});
+</script>
 <?php require __DIR__ . '/../../includes/footer.php'; ?>
