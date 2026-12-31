@@ -244,7 +244,7 @@ final class AttendanceImportHelper
             'SELECT e.id, e.nik, e.full_name AS name, b.name AS branch_name, b.code AS branch_code
              FROM employees e
              LEFT JOIN branches b ON b.id = e.origin_branch_id
-             WHERE e.is_active = 1
+             WHERE e.employment_status <> "resign"
              ORDER BY e.full_name ASC'
         )->fetchAll();
 
