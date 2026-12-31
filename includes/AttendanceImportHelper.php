@@ -346,10 +346,7 @@ final class AttendanceImportHelper
     {
         // Ambil jadwal shift untuk menentukan telat (toleransi 15 menit)
         $schedStmt = $pdo->prepare(
-            'SELECT s.start_time, s.shift_type, s.notes
-             FROM schedules s
-             WHERE s.employee_id = ? AND s.work_date = ?
-             LIMIT 1'
+            'SELECT shift_name FROM schedules WHERE employee_id = ? AND work_date = ? LIMIT 1'
         );
         $upsert = $pdo->prepare(
             'INSERT INTO attendances (employee_id, att_date, clock_in, clock_out, status, notes, source)
@@ -375,13 +372,16 @@ final class AttendanceImportHelper
 
             $schedStmt->execute([$empId, $r['att_date']]);
             $sch = $schedStmt->fetch();
-            if ($sch && !empty($sch['start_time']) && $sch['shift_type'] !== 'libur') {
-                $schStart = strtotime($r['att_date'] . ' ' . $sch['start_time']);
-                $actualIn = strtotime($r['att_date'] . ' ' . $r['clock_in']);
-                if ($actualIn > ($schStart + 15 * 60)) {
-                    $status = 'late';
-                    $lateMin = (int) round(($actualIn - $schStart) / 60);
-                    $notes = "Telat {$lateMin} mnt (mesin)";
+            if ($sch && !empty($sch['shift_name']) && $sch['shift_name'] !== 'libur' && defined('SHIFTS')) {
+                $shiftStart = SHIFTS[$sch['shift_name']]['start'] ?? null;
+                if ($shiftStart) {
+                    $schStart = strtotime($r['att_date'] . ' ' . $shiftStart);
+                    $actualIn = strtotime($r['att_date'] . ' ' . $r['clock_in']);
+                    if ($actualIn > ($schStart + 15 * 60)) {
+                        $status = 'late';
+                        $lateMin = (int) round(($actualIn - $schStart) / 60);
+                        $notes = "Telat {$lateMin} mnt (mesin)";
+                    }
                 }
             }
 
