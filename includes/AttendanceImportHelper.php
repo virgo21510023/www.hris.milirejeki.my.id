@@ -118,11 +118,187 @@ final class AttendanceImportHelper
 
         $records = [];
         foreach ($sheets as $sheet) {
-            $parsed = self::parseLaporanClockSheet($sheet['rows'], $origName);
+            $parsed = self::parseLaporanKehadiranSheet($sheet['rows'], $origName);
+            if (!$parsed) {
+                $parsed = self::parseLaporanClockSheet($sheet['rows'], $origName);
+            }
             if ($parsed) {
                 array_push($records, ...$parsed);
             }
         }
+        return $records;
+    }
+
+    /**
+     * Parse format "Laporan Kehadiran" / Ringkasan DC (1-3 karyawan berdampingan dengan header "dd/ww").
+     */
+    private static function parseLaporanKehadiranSheet(array $rows, string $origName): array
+    {
+        if (count($rows) < 10) {
+            return [];
+        }
+
+        // Cari baris header "dd/ww" dan posisi kolom masing-masing blok karyawan
+        $ddwwRow = -1;
+        $blockCols = [];
+        for ($r = 0; $r < min(15, count($rows)); $r++) {
+            $cols = [];
+            foreach ($rows[$r] as $c => $val) {
+                if (strtolower(trim((string) $val)) === 'dd/ww') {
+                    $cols[] = (int) $c;
+                }
+            }
+            if ($cols) {
+                $ddwwRow = $r;
+                $blockCols = $cols;
+                break;
+            }
+        }
+        if ($ddwwRow < 0 || empty($blockCols)) {
+            return [];
+        }
+
+        // Deteksi periode global di baris atas: "2026/12/01 ~ 12/25" atau "2026-12-01 ~ 2026-12-25"
+        $defaultYear = (int) date('Y');
+        $defaultMonth = (int) date('n');
+        $defaultStartDay = 1;
+        $defaultEndMonth = $defaultMonth;
+
+        for ($r = 0; $r < $ddwwRow; $r++) {
+            $line = implode(' ', $rows[$r]);
+            if (preg_match('/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s*[~-]\s*(?:\d{4}[\/-])?(\d{1,2})[\/-](\d{1,2})/', $line, $m)) {
+                $defaultYear     = (int) $m[1];
+                $defaultMonth    = (int) $m[2];
+                $defaultStartDay = (int) $m[3];
+                $defaultEndMonth = (int) $m[4];
+                break;
+            }
+        }
+
+        $maxCol = 0;
+        foreach ($rows as $r) {
+            if (count($r) > $maxCol) {
+                $maxCol = count($r);
+            }
+        }
+
+        $records = [];
+        $blockCount = count($blockCols);
+        for ($b = 0; $b < $blockCount; $b++) {
+            $baseCol = $blockCols[$b];
+            $blockEnd = ($b + 1 < $blockCount) ? $blockCols[$b + 1] : $maxCol;
+
+            $rawName = '';
+            $dept = '';
+            $startYear = $defaultYear;
+            $startMonth = $defaultMonth;
+            $startDay = $defaultStartDay;
+            $endMonth = $defaultEndMonth;
+
+            // Baca metadata blok (Nama, Dept., Tanggal) di baris atas sebelum $ddwwRow
+            for ($r = 0; $r < $ddwwRow; $r++) {
+                $row = $rows[$r];
+                for ($c = $baseCol; $c < $blockEnd; $c++) {
+                    $label = strtolower(trim((string) ($row[$c] ?? '')));
+                    if ($label === 'nama' || $label === 'nama:') {
+                        for ($k = $c + 1; $k < $blockEnd; $k++) {
+                            $v = trim((string) ($row[$k] ?? ''));
+                            if ($v !== '') {
+                                $rawName = $v;
+                                break;
+                            }
+                        }
+                    } elseif ($label === 'dept.' || $label === 'dept' || $label === 'dept:') {
+                        for ($k = $c + 1; $k < $blockEnd; $k++) {
+                            $v = trim((string) ($row[$k] ?? ''));
+                            if ($v !== '' && !in_array(strtolower($v), ['nama', 'nama:', 'no', 'no:'], true)) {
+                                $dept = $v;
+                                break;
+                            }
+                            if (in_array(strtolower($v), ['nama', 'nama:'], true)) {
+                                break;
+                            }
+                        }
+                    } elseif ($label === 'tanggal' || $label === 'tanggal:') {
+                        for ($k = $c + 1; $k < $blockEnd; $k++) {
+                            $v = trim((string) ($row[$k] ?? ''));
+                            if ($v !== '' && preg_match('/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s*[~-]\s*(?:\d{4}[\/-])?(\d{1,2})[\/-](\d{1,2})/', $v, $m)) {
+                                $startYear  = (int) $m[1];
+                                $startMonth = (int) $m[2];
+                                $startDay   = (int) $m[3];
+                                $endMonth   = (int) $m[4];
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ($rawName === '') {
+                continue;
+            }
+            if ($dept === '') {
+                $dept = 'DC';
+            }
+
+            // Mulai baca baris tanggal setelah subheader "Masuk / Keluar"
+            $curYear = $startYear;
+            $curMonth = $startMonth;
+            $prevDay = 0;
+
+            for ($r = $ddwwRow + 1; $r < count($rows); $r++) {
+                $row = $rows[$r];
+                $dayLabel = trim((string) ($row[$baseCol] ?? ''));
+                if (!preg_match('/^(\d{1,2})\s+[A-Za-z]{2,4}\b/', $dayLabel, $dm)) {
+                    continue;
+                }
+                $day = (int) $dm[1];
+                if ($day < 1 || $day > 31) {
+                    continue;
+                }
+                if ($prevDay > 0 && $day < $prevDay) {
+                    $curMonth++;
+                    if ($curMonth > 12) {
+                        $curMonth = 1;
+                        $curYear++;
+                    }
+                } elseif ($prevDay === 0 && $day < $startDay && $endMonth !== $startMonth) {
+                    $curMonth = $endMonth;
+                }
+                $prevDay = $day;
+
+                $times = [];
+                for ($c = $baseCol + 1; $c < $blockEnd; $c++) {
+                    $cell = trim((string) ($row[$c] ?? ''));
+                    if ($cell === '' || stripos($cell, 'tidak hadir') !== false) {
+                        continue;
+                    }
+                    if (preg_match_all('/([01]\d|2[0-3]):([0-5]\d)/', $cell, $tm)) {
+                        foreach ($tm[0] as $t) {
+                            $parts = explode(':', $t);
+                            $times[] = sprintf('%02d:%02d:00', (int) $parts[0], (int) $parts[1]);
+                        }
+                    }
+                }
+
+                if ($times) {
+                    sort($times);
+                    $attDate = sprintf('%04d-%02d-%02d', $curYear, $curMonth, $day);
+                    $clockIn = $times[0];
+                    $clockOut = count($times) >= 2 ? $times[count($times) - 1] : null;
+                    $records[] = [
+                        'raw_name'    => $rawName,
+                        'dept'        => $dept,
+                        'att_date'    => $attDate,
+                        'clock_in'    => $clockIn,
+                        'clock_out'   => $clockOut,
+                        'scan_count'  => count($times),
+                        'source_file' => $origName,
+                    ];
+                }
+            }
+        }
+
         return $records;
     }
 
