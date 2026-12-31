@@ -20,7 +20,7 @@ require_once __DIR__ . '/../libs/SimpleSMTP.php';
 $pdo = db();
 PayrollHelper::ensureSchema($pdo);
 
-// Ambil maksimal 5 slip berstatus 'pending' dari periode yang sedang 'sending'
+// Ambil maksimal 15 slip berstatus 'pending' dari periode yang sedang 'sending'
 $st = $pdo->query(
     "SELECT p.*, pp.period_month, pp.period_year,
             e.nik, e.full_name, e.email, e.position, e.employment_status, b.name AS branch_name
@@ -32,7 +32,7 @@ $st = $pdo->query(
         AND p.email_status = 'pending'
         AND e.email IS NOT NULL AND e.email <> ''
    ORDER BY p.id ASC
-      LIMIT 5"
+      LIMIT 15"
 );
 $batch = $st->fetchAll();
 
