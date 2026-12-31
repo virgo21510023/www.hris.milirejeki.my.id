@@ -349,15 +349,15 @@ final class AttendanceImportHelper
             'SELECT shift_name FROM schedules WHERE employee_id = ? AND work_date = ? LIMIT 1'
         );
         $upsert = $pdo->prepare(
-            'INSERT INTO attendances (employee_id, work_date, clock_in, clock_out, status, late_minutes, notes, source)
-             VALUES (?, ?, ?, ?, ?, ?, ?, "machine")
+            'INSERT INTO attendances (employee_id, work_date, clock_in, clock_out, status, late_minutes, source_file, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 clock_in = VALUES(clock_in),
                 clock_out = VALUES(clock_out),
                 status = VALUES(status),
                 late_minutes = VALUES(late_minutes),
-                notes = VALUES(notes),
-                source = "machine"'
+                source_file = VALUES(source_file),
+                notes = VALUES(notes)'
         );
 
         $saved = 0;
@@ -368,19 +368,19 @@ final class AttendanceImportHelper
                 continue;
             }
 
-            $status = 'present';
+            $status = $r['clock_out'] === null ? 'tidak_lengkap' : 'hadir';
             $lateMin = 0;
             $notes = $r['clock_out'] === null ? 'Scan 1x (mesin)' : 'Import mesin';
 
             $schedStmt->execute([$empId, $r['att_date']]);
             $sch = $schedStmt->fetch();
-            if ($sch && !empty($sch['shift_name']) && $sch['shift_name'] !== 'libur' && defined('SHIFTS')) {
+            if ($r['clock_out'] !== null && $sch && !empty($sch['shift_name']) && $sch['shift_name'] !== 'libur' && defined('SHIFTS')) {
                 $shiftStart = SHIFTS[$sch['shift_name']]['start'] ?? null;
                 if ($shiftStart) {
                     $schStart = strtotime($r['att_date'] . ' ' . $shiftStart);
                     $actualIn = strtotime($r['att_date'] . ' ' . $r['clock_in']);
                     if ($actualIn > ($schStart + 15 * 60)) {
-                        $status = 'late';
+                        $status = 'terlambat';
                         $lateMin = (int) round(($actualIn - $schStart) / 60);
                         $notes = "Telat {$lateMin} mnt (mesin)";
                     }
@@ -394,6 +394,7 @@ final class AttendanceImportHelper
                 $r['clock_out'],
                 $status,
                 $lateMin,
+                mb_substr((string) ($r['source_file'] ?? 'import'), 0, 255),
                 $notes,
             ]);
             $saved++;
