@@ -13,11 +13,11 @@ $activeMenu = 'attendances';
 $preview = null;
 $empMap  = [];
 $allEmployees = $pdo->query(
-    'SELECT e.id, e.name, b.name AS branch_name
+    'SELECT e.id, e.full_name AS name, b.name AS branch_name
      FROM employees e
      LEFT JOIN branches b ON b.id = e.branch_id
      WHERE e.status = "active"
-     ORDER BY e.name ASC'
+     ORDER BY e.full_name ASC'
 )->fetchAll();
 
 if (is_post()) {

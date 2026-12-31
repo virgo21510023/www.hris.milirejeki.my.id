@@ -241,11 +241,11 @@ final class AttendanceImportHelper
     public static function matchEmployees(array $records, PDO $pdo): array
     {
         $emps = $pdo->query(
-            'SELECT e.id, e.nik, e.name, b.name AS branch_name, b.code AS branch_code
+            'SELECT e.id, e.nik, e.full_name AS name, b.name AS branch_name, b.code AS branch_code
              FROM employees e
              LEFT JOIN branches b ON b.id = e.branch_id
              WHERE e.status = "active"
-             ORDER BY e.name ASC'
+             ORDER BY e.full_name ASC'
         )->fetchAll();
 
         $norm = static function (string $s): string {
