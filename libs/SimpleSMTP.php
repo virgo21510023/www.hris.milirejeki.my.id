@@ -22,6 +22,11 @@ final class SimpleSMTP
         ?string $attachmentPath = null,
         ?string $attachmentName = null
     ): void {
+        if (defined('BREVO_API_KEY') && trim((string) BREVO_API_KEY) !== '') {
+            self::sendViaBrevoApi($toEmail, $toName, $subject, $htmlBody, $attachmentPath, $attachmentName);
+            return;
+        }
+
         $host   = SMTP_HOST;
         $port   = SMTP_PORT;
         $user   = SMTP_USER;
@@ -121,6 +126,68 @@ final class SimpleSMTP
             $cmd('QUIT', 221);
         } finally {
             fclose($sock);
+        }
+    }
+
+    /**
+     * Kirim email via Brevo HTTP REST API (HTTPS port 443) — bebas blokir SMTP cPanel.
+     */
+    private static function sendViaBrevoApi(
+        string $toEmail,
+        string $toName,
+        string $subject,
+        string $htmlBody,
+        ?string $attachmentPath = null,
+        ?string $attachmentName = null
+    ): void {
+        if (!function_exists('curl_init')) {
+            throw new RuntimeException('Ekstensi cURL PHP tidak aktif di server.');
+        }
+
+        $apiKey = trim((string) BREVO_API_KEY);
+        $from   = trim((string) SMTP_FROM_EMAIL);
+        $fromN  = trim((string) SMTP_FROM_NAME);
+
+        $payload = [
+            'sender'      => ['name' => $fromN ?: 'HRIS', 'email' => $from],
+            'to'          => [['email' => trim($toEmail), 'name' => trim($toName) ?: trim($toEmail)]],
+            'subject'     => $subject,
+            'htmlContent' => $htmlBody,
+        ];
+
+        if ($attachmentPath && is_file($attachmentPath)) {
+            $payload['attachment'] = [[
+                'name'    => $attachmentName ?: basename($attachmentPath),
+                'content' => base64_encode((string) file_get_contents($attachmentPath)),
+            ]];
+        }
+
+        $ch = curl_init('https://api.brevo.com/v3/smtp/email');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 25,
+            CURLOPT_HTTPHEADER     => [
+                'accept: application/json',
+                'content-type: application/json',
+                'api-key: ' . $apiKey,
+            ],
+        ]);
+        $resp   = (string) curl_exec($ch);
+        $curlEr = curl_error($ch);
+        $code   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($curlEr !== '') {
+            throw new RuntimeException('Koneksi Brevo API gagal: ' . $curlEr);
+        }
+        if ($code < 200 || $code >= 300) {
+            $decoded = json_decode($resp, true);
+            $msg = is_array($decoded) && !empty($decoded['message'])
+                ? (string) $decoded['message']
+                : trim(mb_substr($resp, 0, 200));
+            throw new RuntimeException("Brevo API error (HTTP {$code}): {$msg}");
         }
     }
 }
