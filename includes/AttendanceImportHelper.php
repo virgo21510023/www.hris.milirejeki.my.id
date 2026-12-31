@@ -243,8 +243,8 @@ final class AttendanceImportHelper
         $emps = $pdo->query(
             'SELECT e.id, e.nik, e.full_name AS name, b.name AS branch_name, b.code AS branch_code
              FROM employees e
-             LEFT JOIN branches b ON b.id = e.branch_id
-             WHERE e.status = "active"
+             LEFT JOIN branches b ON b.id = e.origin_branch_id
+             WHERE e.is_active = 1
              ORDER BY e.full_name ASC'
         )->fetchAll();
 
