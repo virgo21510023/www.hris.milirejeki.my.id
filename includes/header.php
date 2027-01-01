@@ -142,7 +142,7 @@ function render_menu(array $menus, string $active): void
         <?php render_menu($menus, $activeMenu); ?>
     </nav>
     <div class="sidebar-footer">
-        <?php if (DEV_MODE): ?>
+        <?php if (can_access_dev()): ?>
             <span class="badge-soft badge-soft-warning w-100 text-center mb-2"><i class="bi bi-bug"></i> DEV_MODE aktif</span>
         <?php endif; ?>
         <small class="text-muted">v<?= e(APP_VERSION) ?></small>
@@ -211,6 +211,19 @@ function render_menu(array $menus, string $active): void
                 </li>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item rounded-3" href="<?= e(url('modules/auth/account.php')) ?>"><i class="bi bi-person-gear me-2"></i>Ubah Username &amp; Password</a></li>
+                <?php if ($role === 'admin_dc'): ?>
+                    <?php $devOn = is_dev_mode_enabled(); ?>
+                    <li>
+                        <form method="post" action="<?= e(url('modules/developer/toggle.php')) ?>" class="m-0">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="enable" value="<?= $devOn ? '0' : '1' ?>">
+                            <button type="submit" class="dropdown-item rounded-3 d-flex align-items-center justify-content-between">
+                                <span><i class="bi bi-code-slash me-2"></i>Mode Developer</span>
+                                <span class="badge-soft <?= $devOn ? 'badge-soft-warning' : 'badge-soft-secondary' ?>" style="font-size:.68rem"><?= $devOn ? 'ON' : 'OFF' ?></span>
+                            </button>
+                        </form>
+                    </li>
+                <?php endif; ?>
                 <li><a class="dropdown-item rounded-3 text-danger" href="<?= e(url('modules/auth/logout.php')) ?>"><i class="bi bi-box-arrow-right me-2"></i>Keluar</a></li>
             </ul>
         </div>

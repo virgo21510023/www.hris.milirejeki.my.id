@@ -7,14 +7,39 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../includes/auth.php';
 require_role('admin_dc');
 
-if (!DEV_MODE) {
-    abort(404, 'Developer Options dinonaktifkan (DEV_MODE = false).');
+if (!is_dev_mode_enabled()) {
+    abort(404, 'Developer Options dinonaktifkan. Aktifkan lewat menu profil Admin DC jika diperlukan.');
 }
 
 require_once __DIR__ . '/DevTools.php';
 
 $pdo = db();
 $me  = current_user();
+
+/* ---------------------- Unduh file log (aman dari path traversal) ---------------------- */
+if (isset($_GET['download_log'])) {
+    $reqName = basename((string) $_GET['download_log']);
+    $logRoot = realpath(LOG_PATH);
+    $target  = ($logRoot !== false && $reqName !== '') ? realpath($logRoot . DIRECTORY_SEPARATOR . $reqName) : false;
+
+    if (
+        $target === false ||
+        $logRoot === false ||
+        !str_starts_with($target, $logRoot . DIRECTORY_SEPARATOR) ||
+        !is_file($target) ||
+        strtolower(pathinfo($target, PATHINFO_EXTENSION)) !== 'log'
+    ) {
+        abort(404, 'File log tidak ditemukan.');
+    }
+
+    write_log('developer', "DOWNLOAD LOG {$reqName} by={$me['username']}");
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . str_replace('"', '', $reqName) . '"');
+    header('Content-Length: ' . filesize($target));
+    header('X-Content-Type-Options: nosniff');
+    readfile($target);
+    exit;
+}
 
 /* ---------------------- Handler aksi (POST) ---------------------- */
 if (is_post()) {
@@ -91,12 +116,27 @@ $pageTitle  = 'Developer Options';
 $activeMenu = 'developer';
 require __DIR__ . '/../../includes/header.php';
 ?>
-<div class="dev-banner d-flex align-items-start gap-3 mb-3">
-    <i class="bi bi-exclamation-octagon fs-4"></i>
-    <div class="small">
-        <strong>Mode Developer aktif.</strong> Halaman ini hanya tampil untuk Admin DC saat <code>DEV_MODE = true</code>.
-        Setel <code>DEV_MODE</code> ke <code>false</code> di <code>config/config.php</code> sebelum digunakan karyawan (produksi).
+<div class="dev-banner d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div class="d-flex align-items-start gap-3">
+        <i class="bi bi-exclamation-octagon fs-4"></i>
+        <div class="small">
+            <strong>Mode Developer aktif.</strong> Halaman ini hanya dapat diakses oleh Admin DC.
+            <?php if (defined('DEV_MODE') && DEV_MODE === true): ?>
+                Saat ini dikunci aktif melalui <code>DEV_MODE = true</code> di <code>config/config.php</code>.
+            <?php else: ?>
+                Segera nonaktifkan kembali setelah selesai troubleshooting.
+            <?php endif; ?>
+        </div>
     </div>
+    <?php if (!defined('DEV_MODE') || DEV_MODE !== true): ?>
+        <form method="post" action="<?= e(url('modules/developer/toggle.php')) ?>" class="m-0">
+            <?= csrf_field() ?>
+            <input type="hidden" name="enable" value="0">
+            <button type="submit" class="btn btn-warning btn-sm rounded-pill px-3">
+                <i class="bi bi-power me-1"></i>Nonaktifkan
+            </button>
+        </form>
+    <?php endif; ?>
 </div>
 
 <div class="row g-3">
@@ -254,9 +294,16 @@ require __DIR__ . '/../../includes/header.php';
                 <div class="empty-state py-3"><p class="small mb-0">Belum ada file log.</p></div>
             <?php else: ?>
                 <?php foreach ($logFiles as $f): ?>
-                    <div class="health-row">
-                        <span><i class="bi bi-file-text me-1 text-muted"></i><?= e($f['name']) ?></span>
-                        <span class="small text-muted"><?= e(format_bytes($f['size'])) ?> &middot; <?= date('d/m H:i', $f['mtime']) ?></span>
+                    <div class="health-row gap-2">
+                        <span class="text-truncate"><i class="bi bi-file-text me-1 text-muted"></i><?= e($f['name']) ?></span>
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <span class="small text-muted"><?= e(format_bytes($f['size'])) ?> &middot; <?= date('d/m H:i', $f['mtime']) ?></span>
+                            <a href="<?= e(url('modules/developer/developer.php?download_log=' . urlencode($f['name']))) ?>"
+                               class="btn btn-soft btn-sm rounded-pill py-0 px-2"
+                               title="Unduh <?= e($f['name']) ?>">
+                                <i class="bi bi-download me-1"></i>Unduh
+                            </a>
+                        </div>
                     </div>
                 <?php endforeach; ?>
             <?php endif; ?>

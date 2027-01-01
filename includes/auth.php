@@ -62,9 +62,56 @@ function has_role(string ...$roles): bool
     return in_array(user_role(), $roles, true);
 }
 
+function ensure_app_settings_schema(): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    db()->exec(
+        'CREATE TABLE IF NOT EXISTS app_settings (
+            setting_key VARCHAR(64) PRIMARY KEY,
+            setting_value VARCHAR(255) NOT NULL,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
+
+function is_dev_mode_enabled(): bool
+{
+    if (defined('DEV_MODE') && DEV_MODE === true) {
+        return true;
+    }
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+    try {
+        ensure_app_settings_schema();
+        $st = db()->prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'dev_mode' LIMIT 1");
+        $st->execute();
+        $cached = ((string) $st->fetchColumn()) === '1';
+    } catch (Throwable $e) {
+        $cached = false;
+    }
+    return $cached;
+}
+
+function set_dev_mode_enabled(bool $enabled): void
+{
+    ensure_app_settings_schema();
+    $val = $enabled ? '1' : '0';
+    db()->prepare(
+        "INSERT INTO app_settings (setting_key, setting_value)
+         VALUES ('dev_mode', ?)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)"
+    )->execute([$val]);
+}
+
 function can_access_dev(): bool
 {
-    return DEV_MODE === true && has_role('admin_dc');
+    return has_role('admin_dc') && is_dev_mode_enabled();
 }
 
 /* ---------- Multi-cabang (SPV memegang beberapa outlet) ---------- */
