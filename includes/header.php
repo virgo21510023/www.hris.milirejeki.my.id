@@ -23,7 +23,7 @@ if ($role === 'admin_dc') {
     $pendingLeaves = (int) $stP->fetchColumn();
 }
 
-// Definisi menu per role. 'soon' = placeholder fase berikutnya.
+// Definisi menu navigasi per role.
 $menus = [];
 if ($role === 'admin_dc') {
     $menus = [

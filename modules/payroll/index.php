@@ -307,7 +307,8 @@ require __DIR__ . '/../../includes/header.php';
     </div>
 
     <?php
-    $showProgress = $activePeriod && ($activePeriod['status'] === 'sending' || $stats['pending'] > 0 || $stats['sent'] > 0 || $stats['failed'] > 0);
+    $isSendingInit = $activePeriod && ($activePeriod['status'] === 'sending' || $stats['pending'] > 0);
+    $showProgress  = $activePeriod && ($isSendingInit || $stats['failed'] > 0);
     $withEmailInit = 0;
     foreach ($slips as $sl) {
         if (trim((string) ($sl['email'] ?? '')) !== '') $withEmailInit++;
@@ -316,7 +317,6 @@ require __DIR__ . '/../../includes/header.php';
     $pctInit  = $withEmailInit > 0 ? (int) min(100, round(($doneInit / $withEmailInit) * 100)) : 0;
     $sentPctInit = $withEmailInit > 0 ? round(($stats['sent'] / $withEmailInit) * 100, 1) : 0;
     $failPctInit = $withEmailInit > 0 ? round(($stats['failed'] / $withEmailInit) * 100, 1) : 0;
-    $isSendingInit = $activePeriod && ($activePeriod['status'] === 'sending' || $stats['pending'] > 0);
     ?>
     <?php if ($showProgress): ?>
         <div class="card-soft p-3 mb-3" id="emailProgressCard" data-period-id="<?= (int) $periodId ?>" data-sending="<?= $isSendingInit ? '1' : '0' ?>">
@@ -515,9 +515,14 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
 
-        if (!isSending && timer) {
-            clearInterval(timer);
-            timer = null;
+        if (!isSending) {
+            if (timer) {
+                clearInterval(timer);
+                timer = null;
+            }
+            if (d.failed === 0) {
+                card.classList.add('d-none');
+            }
         }
     }
 

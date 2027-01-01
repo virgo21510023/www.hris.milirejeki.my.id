@@ -198,7 +198,7 @@ a { color: var(--mr-primary); text-decoration: none; }
     .table-modern td, .table-modern thead th { padding: .65rem .75rem; }
 }
 
-/* ---------- Fase 2: Jadwal, BKO & Izin ---------- */
+/* ---------- Jadwal, BKO & Izin ---------- */
 .schedule-matrix-wrap { max-height: 70vh; overflow: auto; -webkit-overflow-scrolling: touch; }
 .schedule-matrix th, .schedule-matrix td { min-width: 92px; border-right: 1px solid #f1f3f4; }
 .schedule-matrix thead th { position: sticky; top: 0; z-index: 2; background: #fafbfc; }

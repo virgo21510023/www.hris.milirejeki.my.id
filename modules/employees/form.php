@@ -272,7 +272,7 @@ require __DIR__ . '/../../includes/header.php';
                         <label class="form-label" for="email">Email</label>
                         <input type="email" class="form-control<?= invalid_class($errors, 'email') ?>" id="email" name="email" value="<?= e($data['email']) ?>" maxlength="120" placeholder="nama@email.com">
                         <div class="invalid-feedback"><?= e($errors['email'] ?? 'Format email tidak valid.') ?></div>
-                        <div class="form-text">Dipakai untuk pengiriman slip gaji (Fase 4).</div>
+                        <div class="form-text">Digunakan untuk pengiriman slip gaji melalui email.</div>
                     </div>
                 </div>
             </div>

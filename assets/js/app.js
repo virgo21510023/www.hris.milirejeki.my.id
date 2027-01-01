@@ -28,7 +28,7 @@
         a.addEventListener('click', function (e) {
             e.preventDefault();
             var label = a.dataset.soon || (a.querySelector('span') ? a.querySelector('span').textContent : 'Fitur ini');
-            window.appToast(label + ' akan tersedia pada fase berikutnya.');
+            window.appToast(label + ' saat ini belum tersedia.');
         });
     });
 
